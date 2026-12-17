@@ -11,11 +11,11 @@
 -- text = apare în ramă dacă poza lipsește sau nu e aprobată încă.
 -- (ordinea e cea din folderul "de urcat": poza1.png, poza2.png, ...)
 local POZE = {
-	{ id = "", inalta = true, text = "Diva și pisica 🐱" }, -- poza1
-	{ id = "", inalta = true, text = "Diva călare 🐴" }, -- poza2
-	{ id = "", inalta = true, text = "DIVA 👑" }, -- poza3
-	{ id = "", inalta = true, text = "Pupici 💋" }, -- poza4
-	{ id = "", inalta = false, text = "Absolventele 🎓" }, -- poza6
+	{ id = "99042688915788", inalta = true, text = "Diva și pisica 🐱" }, -- poza1
+	{ id = "134124408779463", inalta = true, text = "Diva călare 🐴" }, -- poza2
+	{ id = "104847481192557", inalta = true, text = "DIVA 👑" }, -- poza3
+	{ id = "103349889353411", inalta = true, text = "Pupici 💋" }, -- poza4
+	{ id = "124635306110479", inalta = false, text = "Absolventele 🎓" }, -- poza6
 }
 
 -- Maxim 5 mesaje.
@@ -138,6 +138,7 @@ local function imageUrl(id)
 	if ok and objects and objects[1] and objects[1]:IsA("Decal") then
 		return objects[1].Texture
 	end
+	warn("Poza " .. id .. " nu se poate citi încă (poate e în verificare). Rulează din nou scriptul mai târziu.")
 	return url
 end
 
