@@ -1,0 +1,15 @@
+{
+  "name": "HappyBirthdayDiva",
+  "tree": {
+    "$className": "DataModel",
+    "ServerScriptService": {
+      "TasteSiGogosele": { "$path": "src/ServerScriptService/TasteSiGogosele.server.lua" },
+      "Checkpoints": { "$path": "src/ServerScriptService/Checkpoints.server.lua" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "AnimatieDiva": { "$path": "src/StarterPlayerScripts/AnimatieDiva.client.lua" }
+      }
+    }
+  }
+}

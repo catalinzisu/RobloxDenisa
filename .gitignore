@@ -1,0 +1,7 @@
+# Studio
+*.rbxl.lock
+*.rbxlx.lock
+# Rojo / Luau LSP
+sourcemap.json
+# Python
+__pycache__/
