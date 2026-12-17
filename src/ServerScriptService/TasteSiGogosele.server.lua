@@ -126,6 +126,15 @@ local function setupBreak(key, original)
 		return nil
 	end
 	local cream = key:FindFirstChild("CremaRupta")
+	local whole = key:FindFirstChild("Intreaga") -- pernița întreagă, cât timp nu e ruptă
+	local function showHalves(on)
+		left.Transparency = if on then 0 else 1
+		right.Transparency = if on then 0 else 1
+		if whole then
+			whole.Transparency = if on then 1 else 0
+		end
+	end
+	showHalves(whole == nil)
 	local rest, broken = {}, {}
 	for part, side in { [left] = -1, [right] = 1 } do
 		rest[part] = part.CFrame
@@ -148,6 +157,7 @@ local function setupBreak(key, original)
 	return {
 		open = function()
 			isOpen = true
+			showHalves(true)
 			for part, cf in broken do
 				TweenService:Create(part, breakInfo, { CFrame = cf }):Play()
 			end
@@ -161,9 +171,16 @@ local function setupBreak(key, original)
 		end,
 		close = function()
 			isOpen = false
+			local mend
 			for part, cf in rest do
-				TweenService:Create(part, mendInfo, { CFrame = cf }):Play()
+				mend = TweenService:Create(part, mendInfo, { CFrame = cf })
+				mend:Play()
 			end
+			mend.Completed:Once(function()
+				if not isOpen then
+					showHalves(false) -- s-a lipit la loc: se vede din nou pernița întreagă
+				end
+			end)
 			if cream then
 				local hide = TweenService:Create(cream, creamHideInfo, { Size = creamSize * 0.15, CFrame = creamCF })
 				hide.Completed:Once(function()

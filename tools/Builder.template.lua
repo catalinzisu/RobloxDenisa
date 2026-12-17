@@ -634,16 +634,19 @@ local function looseMesh(key, name, newName, cf)
 end
 
 -- 🥥 perniță din două jumătăți care se rup (scriptul TasteSiGogosele le animă)
-local function pillowHalves(key, snack, o)
+local CREAM_SCALE = Vector3.new(1.7, 1.35, 1.15) -- mai multă cremă decât în model
+local function pillowHalves(key, snack, o, box)
 	if not snack.halves then
 		return false
 	end
 	local mid = o * CFrame.new(0, -0.2, 0) -- planul din mijlocul perniței
+	-- importul din Studio întoarce modelele: rotim 180° ca ruptura să stea la mijloc
+	local flip = CFrame.Angles(0, math.pi, 0)
 	local left = looseMesh(key, snack.halves[1], "JumatateStanga", function(s)
-		return mid * CFrame.new(-4 + s.X / 2, -0.95 + s.Y / 2, 0)
+		return mid * CFrame.new(-4 + s.X / 2, -0.95 + s.Y / 2, 0) * flip
 	end)
 	local right = looseMesh(key, snack.halves[2], "JumatateDreapta", function(s)
-		return mid * CFrame.new(4 - s.X / 2, -0.95 + s.Y / 2, 0)
+		return mid * CFrame.new(4 - s.X / 2, -0.95 + s.Y / 2, 0) * flip
 	end)
 	if not (left and right) then
 		if left then
@@ -655,10 +658,18 @@ local function pillowHalves(key, snack, o)
 		return false
 	end
 	local cream = looseMesh(key, snack.creamMesh, "CremaRupta", function(s)
-		return mid * CFrame.new(0, -0.9 + s.Y / 2, 0)
+		return mid * CFrame.new(0, -0.9 + s.Y * CREAM_SCALE.Y / 2, 0)
 	end)
 	if cream then
+		cream.Size = cream.Size * CREAM_SCALE
 		cream.Transparency = 1
+	end
+	-- până calci pe ea se vede pernița întreagă; jumătățile apar doar când se rupe
+	local whole = meshDeco(key, snack.mesh, o, box)
+	if whole then
+		whole.Name = "Intreaga"
+		left.Transparency = 1
+		right.Transparency = 1
 	end
 	return true
 end
@@ -695,7 +706,7 @@ local function snackKey(parent, snack, x, top, z)
 	end
 	local o = CFrame.new(k.Position)
 	local box = if snack.kind == "Biscuit" then Vector3.new(size.Y, size.X, size.Z) else size
-	if pillowHalves(k, snack, o) then
+	if pillowHalves(k, snack, o, box) then
 		k:SetAttribute("Rupe", true)
 	elseif not meshDeco(k, snack.mesh, o, box) then
 		SNACK_BUILDERS[snack.kind](k, o, snack)
