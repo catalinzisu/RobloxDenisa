@@ -146,6 +146,8 @@ local function setupSquishy(donut)
 	donut.Anchored = true
 	local originalSize = donut.Size
 	local originalCFrame = donut.CFrame
+	local visual = donut:FindFirstChild("Vizual") -- modelul 3D lipit de gogoașă
+	local visualSize = visual and visual.Size
 	local half = halfExtents(originalCFrame, originalSize)
 	local busy = false
 
@@ -161,8 +163,14 @@ local function setupSquishy(donut)
 			Size = squished,
 			CFrame = originalCFrame - Vector3.new(0, drop, 0),
 		}):Play()
+		if visual then
+			TweenService:Create(visual, squishInfo, { Size = visualSize * Vector3.new(1.2, 0.55, 1.2) }):Play()
+		end
 		waitUntilFree(originalCFrame.Position, half)
 		TweenService:Create(donut, bounceInfo, { Size = originalSize, CFrame = originalCFrame }):Play()
+		if visual then
+			TweenService:Create(visual, bounceInfo, { Size = visualSize }):Play()
+		end
 		task.wait(0.4)
 		busy = false
 	end)

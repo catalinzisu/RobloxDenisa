@@ -16,6 +16,8 @@ Un obby scurt, **roz peste tot**, inspirat de *Keyboard Escape*: alergi pe o tas
 
 Constructorul face tot traseul (snack-uri 3D cu sunete, gogoșele care rămân turtite cât stai pe ele), o sală uriașă roz de petrecere (baloane care plutesc, ghirlande, brioșe, cadouri și lumânări uriașe), căsuța surpriză cu acoperiș de țiglă, ferestre și covor cu leopard, cadouri care se deschid, jeleuri pe care sari, colțul 5 to go, tool-ul Latte, muzica și un soare cald, și pune scripturile la locul lor. Șterge `Baseplate`-ul gri. ID-urile de poze și sunete se pun în secțiunea `CONFIG` de sus; apoi îl rulezi din nou (reface totul, Ctrl+Z anulează).
 
+**Snack-uri realiste (opțional, o singură dată):** Home → **Import** → alege [`assets/DivaSnacks.glb`](assets/DivaSnacks.glb) → Import. Mută modelul `DivaSnacks` apărut în Workspace în **ServerStorage**, apoi rulează din nou constructorul. Așa pernițele Viva, chips-ul pulpă, Kinder Bueno White, biscuiții Nutella și gogoșelele devin modele 3D cu texturi (vezi [`assets/snacks_preview.png`](assets/snacks_preview.png)). Fără ele, constructorul face snack-urile din piese simple. Modelele se generează cu `python tools/make_snacks.py --preview`.
+
 **Pentru cine modifică codul:** scripturile de joc sunt în `src/`, constructorul în `tools/Builder.template.lua`. După orice schimbare: `python tools/make_builder.py` (regenerează `build/Builder.lua`) și `selene src build`.
 
 ---

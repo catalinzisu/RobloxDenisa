@@ -1,0 +1,756 @@
+#!/usr/bin/env python3
+"""Generează modelele 3D realiste ale snack-urilor pentru Roblox.
+
+    python tools/make_snacks.py            -> assets/DivaSnacks.glb
+    python tools/make_snacks.py --preview  -> și o poză de control (assets/snacks_preview.png)
+
+Fiecare snack e o suprafață închisă, descrisă matematic (formă + relief + culoare).
+Din ea ies: o plasă de triunghiuri (MeshPart), o textură de culoare și o hartă de
+relief (normal map) pentru detaliile fine: firimituri, zahăr, modelul de vafă.
+
+În Roblox Studio: Import 3D -> assets/DivaSnacks.glb, apoi mută modelul importat în
+ServerStorage și redenumește-l „DivaSnacks”. Constructorul îl folosește singur.
+"""
+
+import io
+import json
+import math
+import pathlib
+import struct
+import sys
+
+import numpy as np
+from PIL import Image
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "assets" / "DivaSnacks.glb"
+PREVIEW = ROOT / "assets" / "snacks_preview.png"
+
+
+# ---------------------------------------------------------------------------
+# unelte mici
+# ---------------------------------------------------------------------------
+def col(r, g, b):
+    return np.array([r, g, b], dtype=float) / 255.0
+
+
+def smoothstep(a, b, x):
+    t = np.clip((x - a) / (b - a), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def mix(c1, c2, t):
+    t = np.asarray(t, dtype=float)[..., None]
+    return np.asarray(c1) * (1.0 - t) + np.asarray(c2) * t
+
+
+def sgnpow(x, e):
+    return np.sign(x) * np.abs(x) ** e
+
+
+def arclen_inverse(curve, t0, t1, n=20000):
+    """Întoarce f(q) -> t astfel încât q în [0,1] să meargă uniform pe lungimea curbei."""
+    lo, hi = min(t0, t1), max(t0, t1)
+    pts = [np.linspace(lo, hi, n)]
+    # sgnpow are derivată infinită la multipli de pi/2: acolo eșantionăm foarte des
+    for k in range(math.ceil(lo / (np.pi / 2)), math.floor(hi / (np.pi / 2)) + 1):
+        m = k * np.pi / 2
+        off = np.logspace(-14, -0.5, 600)
+        pts += [m + off, m - off]
+    t = np.unique(np.clip(np.concatenate(pts), lo, hi))
+    if t0 > t1:
+        t = t[::-1]
+    xy = curve(t)
+    d = np.sqrt((np.diff(xy, axis=0) ** 2).sum(1))
+    s = np.concatenate([[0.0], np.cumsum(d)])
+    s /= s[-1]
+    return lambda q: np.interp(q, s, t)
+
+
+# ---------------------------------------------------------------------------
+# zgomot (pentru firimituri, zahăr, aluat)
+# ---------------------------------------------------------------------------
+def _hash(ix, iy, iz, seed):
+    h = (ix * 73856093) ^ (iy * 19349663) ^ (iz * 83492791) ^ (seed * 2654435761)
+    h = h & 0xFFFFFFFF
+    h = ((h ^ (h >> 15)) * 0x2C1B3C6D) & 0xFFFFFFFF
+    h = ((h ^ (h >> 12)) * 0x297A2D39) & 0xFFFFFFFF
+    h = h ^ (h >> 15)
+    return (h & 0xFFFFFF) / float(0xFFFFFF)
+
+
+def vnoise(p, freq, seed=0):
+    q = p * freq
+    i = np.floor(q).astype(np.int64)
+    f = q - i
+    w = f * f * (3.0 - 2.0 * f)
+    out = np.zeros(p.shape[:-1])
+    for dx in (0, 1):
+        wx = w[..., 0] if dx else 1.0 - w[..., 0]
+        for dy in (0, 1):
+            wy = w[..., 1] if dy else 1.0 - w[..., 1]
+            for dz in (0, 1):
+                wz = w[..., 2] if dz else 1.0 - w[..., 2]
+                out += _hash(i[..., 0] + dx, i[..., 1] + dy, i[..., 2] + dz, seed) * wx * wy * wz
+    return out
+
+
+def fbm(p, freq, octaves=4, seed=0):
+    total = np.zeros(p.shape[:-1])
+    amp, norm = 1.0, 0.0
+    for o in range(octaves):
+        total += amp * vnoise(p, freq * 2.0**o, seed + 17 * o)
+        norm += amp
+        amp *= 0.5
+    return total / norm
+
+
+def worley(p, freq, seed=0):
+    """Distanța până la cel mai apropiat „grăunte” + un număr aleator al grăuntelui."""
+    q = p * freq
+    i = np.floor(q).astype(np.int64)
+    best = np.full(p.shape[:-1], 9.0)
+    ident = np.zeros(p.shape[:-1])
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                cx, cy, cz = i[..., 0] + dx, i[..., 1] + dy, i[..., 2] + dz
+                fx = cx + _hash(cx, cy, cz, seed)
+                fy = cy + _hash(cx, cy, cz, seed + 1)
+                fz = cz + _hash(cx, cy, cz, seed + 2)
+                d2 = (q[..., 0] - fx) ** 2 + (q[..., 1] - fy) ** 2 + (q[..., 2] - fz) ** 2
+                closer = d2 < best
+                best = np.where(closer, d2, best)
+                ident = np.where(closer, _hash(cx, cy, cz, seed + 3), ident)
+    return np.sqrt(best), ident
+
+
+# ---------------------------------------------------------------------------
+# baza: o suprafață închisă u (în jur) x v (de sus în jos)
+# ---------------------------------------------------------------------------
+class Snack:
+    name = "Snack"
+    nu, nv = 96, 48
+    tex = (1024, 512)
+    nrm_tex = (512, 256)
+    roughness = 0.6
+
+    def shape(self, u, v):  # -> (..., 3)
+        raise NotImplementedError
+
+    def detail(self, P, N):  # relief fin, în studs (pozitiv = în afară)
+        return np.zeros(P.shape[:-1])
+
+    def color(self, P, N, h):  # -> (..., 3) în [0, 1]
+        raise NotImplementedError
+
+    # poziție + derivate + normală
+    def frame(self, u, v):
+        P = self.shape(u, v)
+        e = 1e-4
+        vc = np.clip(v, 2e-3, 1 - 2e-3)  # la poli derivatele dispar
+        Pu = (self.shape(u + e, vc) - self.shape(u - e, vc)) / (2 * e)
+        Pv = (self.shape(u, vc + e) - self.shape(u, vc - e)) / (2 * e)
+        N = np.cross(Pu, Pv)
+        N /= np.maximum(np.linalg.norm(N, axis=-1, keepdims=True), 1e-12)
+        return P, Pu, Pv, N
+
+    def mesh(self):
+        u = np.linspace(0, 1, self.nu + 1)
+        v = np.linspace(0, 1, self.nv + 1)
+        U, V = np.meshgrid(u, v)
+        P, _, _, N = self.frame(U, V)
+        cols = self.nu + 1
+        quads = []
+        for j in range(self.nv):
+            for i in range(self.nu):
+                a = j * cols + i
+                quads.append((a, a + 1, a + cols + 1))
+                quads.append((a, a + cols + 1, a + cols))
+        tri = np.array(quads, dtype=np.int64)
+        flatP = P.reshape(-1, 3)
+        e1 = flatP[tri[:, 1]] - flatP[tri[:, 0]]
+        e2 = flatP[tri[:, 2]] - flatP[tri[:, 0]]
+        area = np.linalg.norm(np.cross(e1, e2), axis=1)
+        tri = tri[area > 1e-7]  # fără triunghiuri turtite la poli
+        # normale netede din triunghiuri (merg bine și la poli)
+        fn = np.cross(flatP[tri[:, 1]] - flatP[tri[:, 0]], flatP[tri[:, 2]] - flatP[tri[:, 0]])
+        vn = np.zeros_like(flatP)
+        for k in range(3):
+            np.add.at(vn, tri[:, k], fn)
+        bad = np.linalg.norm(vn, axis=1) < 1e-12
+        vn[bad] = N.reshape(-1, 3)[bad]
+        vn /= np.linalg.norm(vn, axis=1, keepdims=True)
+        uv = np.stack([U.ravel(), V.ravel()], 1)
+        return flatP, vn, uv, tri
+
+    def surface(self, w, h):
+        """Evaluează forma, relieful și culoarea la rezoluția unei texturi."""
+        u = (np.arange(w) + 0.5) / w
+        v = (np.arange(h) + 0.5) / h
+        U, V = np.meshgrid(u, v)
+        P, Pu, Pv, N = self.frame(U, V)
+        # la poli harta de relief n-are direcții sigure: acolo relieful se stinge
+        fade = smoothstep(0.0, 0.035, V) * smoothstep(1.0, 0.965, V)
+        hgt = self.detail(P, N) * fade
+        return P, Pu, Pv, N, hgt, fade
+
+    def bumped(self, P, N, fade, eps=0.01):
+        """Normala cu relief: gradientul reliefului în spațiu, proiectat pe suprafață."""
+        g = np.zeros_like(P)
+        for k in range(3):
+            d = np.zeros(3)
+            d[k] = eps
+            g[..., k] = (self.detail(P + d, N) - self.detail(P - d, N)) / (2 * eps)
+        g -= (g * N).sum(-1, keepdims=True) * N
+        Np = N - fade[..., None] * g
+        return Np / np.maximum(np.linalg.norm(Np, axis=-1, keepdims=True), 1e-12)
+
+    def bake(self):
+        W, H = self.tex
+        P, _, _, N, hgt, _ = self.surface(W, H)
+        C = np.clip(self.color(P, N, hgt), 0, 1)
+        color_img = Image.fromarray((C * 255 + 0.5).astype(np.uint8), "RGB")
+
+        W2, H2 = self.nrm_tex
+        P2, Pu2, Pv2, N2, h2, fade2 = self.surface(W2, H2)
+        Np = self.bumped(P2, N2, fade2)
+        T = Pu2 - (Pu2 * N2).sum(-1, keepdims=True) * N2
+        T /= np.maximum(np.linalg.norm(T, axis=-1, keepdims=True), 1e-12)
+        B = np.cross(N2, T)  # = direcția lui v (în jos în imagine)
+        # spațiul tangent OpenGL: verde = în sus în imagine = spre v mai mic
+        ts = np.stack([(Np * T).sum(-1), -(Np * B).sum(-1), (Np * N2).sum(-1)], -1)
+        ts[..., 2] = np.maximum(ts[..., 2], 0.05)
+        ts /= np.linalg.norm(ts, axis=-1, keepdims=True)
+        nrm_img = Image.fromarray(((ts * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8), "RGB")
+        C2 = np.clip(self.color(P2, N2, h2), 0, 1)
+        return color_img, nrm_img, (P2, Np, C2)
+
+
+# ---------------------------------------------------------------------------
+# 🍫 Kinder Bueno White
+# ---------------------------------------------------------------------------
+class Bueno(Snack):
+    name = "Bueno"
+    nu, nv = 128, 64
+    roughness = 0.42
+    a, b, c = 2.3, 1.1, 5.5  # jumătăți: lățime, înălțime, lungime
+    e1, e2 = 0.34, 0.3
+
+    def __init__(self):
+        a, b, c, e1, e2 = self.a, self.b, self.c, self.e1, self.e2
+        self.lat = arclen_inverse(
+            lambda t: np.stack([a * sgnpow(np.cos(t), e1), b * sgnpow(np.sin(t), e1)], 1), np.pi / 2, -np.pi / 2
+        )
+        self.lon = arclen_inverse(
+            lambda t: np.stack([a * sgnpow(np.cos(t), e2), c * sgnpow(np.sin(t), e2)], 1), 0, 2 * np.pi
+        )
+
+    def shape(self, u, v):
+        a, b, c = self.a, self.b, self.c
+        th = self.lon(np.mod(u, 1.0))
+        ph = self.lat(np.clip(v, 0, 1))
+        c1, s1 = sgnpow(np.cos(ph), self.e1), sgnpow(np.sin(ph), self.e1)
+        c2, s2 = sgnpow(np.cos(th), self.e2), sgnpow(np.sin(th), self.e2)
+        x, y, z = a * c1 * c2, b * s1, c * c1 * s2
+        top = smoothstep(0.5, 0.95, y / b) * (1 - smoothstep(0.4, 0.66, np.abs(x) / a))
+        y = y + top * (0.1 * np.sin(np.pi * np.clip(np.abs(z) / c, 0, 1)) - 0.22 * np.exp(-((z / 0.7) ** 2)))
+        return np.stack([x, y, z], -1)
+
+    def rim(self, P):
+        n = fbm(P, 1.6, 3, seed=5) - 0.5
+        ax = np.abs(P[..., 0]) / self.a + 0.12 * n
+        az = np.abs(P[..., 2]) / self.c + 0.05 * n
+        up = smoothstep(-0.25, 0.2, P[..., 1] / self.b)
+        return np.clip(np.maximum(smoothstep(0.66, 0.76, ax), smoothstep(0.93, 0.97, az)) * up, 0, 1)
+
+    def detail(self, P, N):
+        rim = self.rim(P)
+        d, _ = worley(P, 6.0, seed=11)
+        crumbs = 0.05 * (1 - smoothstep(0.0, 0.75, d)) + 0.02 * fbm(P, 14, 3, seed=12)
+        choc = 0.004 * fbm(P, 3, 3, seed=13)
+        return choc * (1 - rim) + crumbs * rim
+
+    def color(self, P, N, h):
+        rim = self.rim(P)
+        d, ident = worley(P, 6.0, seed=11)
+        grain = 1 - smoothstep(0.0, 0.75, d)
+        crumb = mix(col(78, 44, 26), col(158, 104, 64), grain) * (0.88 + 0.24 * fbm(P, 20, 2, seed=14))[..., None]
+        fleck = (ident < 0.07) & (grain > 0.45)
+        crumb = np.where(fleck[..., None], col(236, 226, 206), crumb)
+        white = col(250, 246, 236) * (0.95 + 0.05 * fbm(P, 2.5, 3, seed=15))[..., None]
+        groove = np.exp(-((P[..., 2] / 0.7) ** 2)) * smoothstep(0.3, 0.9, P[..., 1] / self.b)
+        white = mix(white, col(232, 220, 198), 0.35 * groove)
+        under = smoothstep(-0.2, -0.8, N[..., 1])  # dedesubt puțin mai umbrit
+        white = mix(white, col(226, 218, 204), 0.5 * under)
+        return mix(white, crumb, rim)
+
+
+# ---------------------------------------------------------------------------
+# 🥥 Pernițele Viva (cocos / vanilie)
+# ---------------------------------------------------------------------------
+class Pillow(Snack):
+    nu, nv = 120, 72
+    roughness = 0.85
+    Rx, Rz = 4.0, 3.9
+
+    def __init__(self, name, base, dark, flakes):
+        self.name, self.base, self.dark, self.flakes = name, base, dark, flakes
+
+    def coords(self, u, v):
+        th = 2 * np.pi * u
+        rho = np.sin(np.pi * np.clip(v, 0, 1))
+        r = (np.abs(np.cos(th)) ** 6 + np.abs(np.sin(th)) ** 6) ** (-1 / 6)
+        return rho * r * np.cos(th), rho * r * np.sin(th), rho, v < 0.5
+
+    def shape(self, u, v):
+        sx, sz, rho, top = self.coords(u, v)
+        tube = np.sqrt(np.clip(1 - sz**2, 0, 1))
+        pinch = smoothstep(1.0, 0.7, np.abs(sx))
+        edge = np.clip(1 - rho**10, 0, 1) ** 0.35
+        y_top = edge * (0.1 + 1.25 * pinch * tube)
+        y_bot = -edge * (0.1 + 0.85 * pinch * tube)
+        y = np.where(top, y_top, y_bot)
+        x = sx * self.Rx
+        z = sz * self.Rz * (1 - 0.07 * sx**2)
+        P = np.stack([x, y, z], -1)
+        P[..., 1] += 0.12 * (fbm(P * np.array([1, 0, 1]), 0.45, 2, seed=21) - 0.5) * pinch
+        return P
+
+    def flange(self, P):
+        return smoothstep(0.74, 0.86, np.abs(P[..., 0]) / self.Rx)
+
+    def detail(self, P, N):
+        fl = self.flange(P)
+        crimp = 0.045 * (0.5 + 0.5 * np.sin(2 * np.pi * P[..., 2] / 0.42)) * fl
+        d, _ = worley(P, 7.0, seed=22)
+        pores = -0.02 * (1 - smoothstep(0.0, 0.35, d))
+        return 0.03 * fbm(P, 8, 4, seed=23) + pores + crimp
+
+    def color(self, P, N, h):
+        puff = smoothstep(0.3, 1.1, np.abs(P[..., 1]))
+        n1 = fbm(P, 3, 4, seed=24)
+        base = mix(self.base, self.dark, np.clip(0.55 * puff + 0.5 * (n1 - 0.5), 0, 1))
+        base = base * (0.86 + 2.5 * np.clip(h, -0.05, 0.08))[..., None]
+        fl = self.flange(P)
+        base = mix(base, self.base * 1.08, 0.3 * fl)
+        d, ident = worley(P, 4.5, seed=25)
+        if self.flakes:
+            spot = (ident < 0.16) & (d < 0.32)
+            base = np.where(spot[..., None], col(246, 240, 228) * (0.9 + 0.1 * ident / 0.16)[..., None], base)
+        else:
+            spot = (ident < 0.1) & (d < 0.2)
+            base = np.where(spot[..., None], mix(base, col(250, 228, 180), 0.6), base)
+        return base
+
+
+# ---------------------------------------------------------------------------
+# 🍦 crema care iese din perniță
+# ---------------------------------------------------------------------------
+class Cream(Snack):
+    name = "Crema"
+    nu, nv = 96, 56
+    roughness = 0.35
+    R, H = 1.5, 1.9
+
+    def shape(self, u, v):
+        th = 2 * np.pi * u
+        v = np.clip(v, 0, 1)
+        side = v < 0.82
+        t = np.clip(v / 0.82, 0, 1)
+        t2 = np.clip((v - 0.82) / 0.18, 0, 1)
+        r = np.where(side, self.R * t**0.75, self.R * (1 - t2))
+        y = np.where(side, self.H * (1 - t), 0.0)
+        swirl = 1 + 0.15 * np.sin(3 * th + 2 * np.pi * 2.2 * y / self.H) * (1 - 0.5 * y / self.H)
+        r = r * swirl
+        return np.stack([r * np.cos(th), y, r * np.sin(th)], -1)
+
+    def detail(self, P, N):
+        return 0.006 * fbm(P, 5, 3, seed=31)
+
+    def color(self, P, N, h):
+        shade = 0.95 + 0.05 * fbm(P, 3, 3, seed=32)
+        return col(250, 248, 240) * shade[..., None]
+
+
+# ---------------------------------------------------------------------------
+# 🍗 Viva Chips „pulpiță”
+# ---------------------------------------------------------------------------
+def _smin(a, b, k):
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+    return b * (1 - h) + a * h - k * h * (1 - h)
+
+
+class Chip(Snack):
+    name = "Chips"
+    nu, nv = 144, 64
+    roughness = 0.8
+    cx = 0.4
+
+    def __init__(self):
+        th = np.linspace(0, 2 * np.pi, 4097)
+        t = np.linspace(0, 6.5, 3000)
+        X = self.cx + np.outer(np.cos(th), t)
+        Z = np.outer(np.sin(th), t)
+        inside = self.sdf(X, Z) < 0
+        last = np.where(inside.any(1), t[np.argmax(np.where(inside, t[None, :], -1), axis=1)], 0.5)
+        # netezim conturul (fără vârfuri ascuțite la capătul osului)
+        k = np.hanning(15)
+        k /= k.sum()
+        ext = np.concatenate([last[-8:-1], last, last[1:8]])
+        self.th_tab, self.r_tab = th, np.convolve(ext, k, mode="valid")
+
+    @staticmethod
+    def sdf(x, z):
+        body = (np.sqrt(((x + 1.3) / 2.5) ** 2 + (z / 2.35) ** 2) - 1) * 2.35
+        px = np.clip(x, 0.3, 2.9)
+        stick = np.sqrt((x - px) ** 2 + z**2) - (0.72 + 0.1 * smoothstep(1.8, 2.9, x))
+        k1 = np.sqrt((x - 3.15) ** 2 + (z - 0.5) ** 2) - 0.62
+        k2 = np.sqrt((x - 3.15) ** 2 + (z + 0.5) ** 2) - 0.62
+        return _smin(_smin(body, stick, 1.1), _smin(k1, k2, 0.6), 0.4)
+
+    def shape(self, u, v):
+        th = 2 * np.pi * np.mod(u, 1.0)
+        rho = np.sin(np.pi * np.clip(v, 0, 1))
+        R = np.interp(th, self.th_tab, self.r_tab)
+        x = self.cx + rho * R * np.cos(th)
+        z = rho * R * np.sin(th)
+        thick = 0.62 - 0.24 * smoothstep(0.0, 1.2, x) + 0.08 * smoothstep(2.5, 3.2, x)
+        edge = np.clip(1 - rho**6, 0, 1) ** 0.5
+        y = np.where(v < 0.5, thick * edge, -0.7 * thick * edge)
+        y = y + 0.22 * (z / 2.4) ** 2 + 0.1 * (x / 4) ** 2
+        return np.stack([x, y, z], -1)
+
+    def waffle(self, P, N):
+        ang = math.radians(28)
+        qx = (P[..., 0] * math.cos(ang) - P[..., 2] * math.sin(ang)) / 0.66
+        qz = (P[..., 0] * math.sin(ang) + P[..., 2] * math.cos(ang)) / 0.66
+        fx = np.abs(qx - np.floor(qx) - 0.5) / 0.34
+        fz = np.abs(qz - np.floor(qz) - 0.5) / 0.24
+        cell = smoothstep(1.15, 0.8, np.maximum(fx, fz))
+        onTop = smoothstep(0.2, 0.6, N[..., 1])
+        away = 1 - smoothstep(-0.2, 0.0, self.sdf(P[..., 0], P[..., 2]) + 0.35)
+        return cell * onTop * away
+
+    def detail(self, P, N):
+        w = self.waffle(P, N)
+        d, _ = worley(P, 9, seed=41)
+        bubbles = 0.012 * (1 - smoothstep(0.0, 0.5, d))
+        return -0.06 * w + 0.015 * fbm(P, 10, 3, seed=42) + bubbles
+
+    def color(self, P, N, h):
+        n1 = fbm(P, 4, 4, seed=43)
+        base = mix(col(240, 216, 152), col(222, 182, 108), np.clip(n1 * 1.2 - 0.2, 0, 1))
+        rim = smoothstep(-0.45, -0.05, self.sdf(P[..., 0], P[..., 2]))
+        base = mix(base, col(214, 160, 84), 0.45 * rim)
+        w = self.waffle(P, N)
+        season = mix(col(226, 138, 58), col(196, 92, 34), fbm(P, 8, 2, seed=44))
+        base = mix(base, season, 0.85 * w)
+        d, ident = worley(P, 7, seed=45)
+        paprika = (ident < 0.08) & (d < 0.22) & (N[..., 1] > 0)
+        base = np.where(paprika[..., None], col(176, 64, 28), base)
+        return base * (0.92 + 1.5 * np.clip(h, -0.06, 0.03))[..., None]
+
+
+# ---------------------------------------------------------------------------
+# ❤️ Nutella Biscuits
+# ---------------------------------------------------------------------------
+class Biscuit(Snack):
+    name = "Biscuit"
+    nu, nv = 128, 72
+    roughness = 0.75
+    R, H, re = 4.0, 2.2, 0.42
+
+    def __init__(self):
+        R, H, re = self.R, self.H, self.re
+        pts = []
+        for r in np.linspace(0, R - re, 400):
+            pts.append((r, H))
+        for a in np.linspace(np.pi / 2, 0, 80):
+            pts.append((R - re + re * np.cos(a), H - re + re * np.sin(a)))
+        for y in np.linspace(H - re, re, 120):
+            pts.append((R, y))
+        for a in np.linspace(0, -np.pi / 2, 80):
+            pts.append((R - re + re * np.cos(a), re + re * np.sin(a)))
+        for r in np.linspace(R - re, 0, 400):
+            pts.append((r, 0.0))
+        pts = np.array(pts)
+        d = np.sqrt((np.diff(pts, axis=0) ** 2).sum(1))
+        s = np.concatenate([[0], np.cumsum(d)])
+        self.s = s / s[-1]
+        self.prof = pts
+
+    @staticmethod
+    def heart(x, z):
+        """Distanța (cu semn) până la marginea inimii: romb + două cercuri; vârful spre -X."""
+        X, Y, d = z, x - 0.05, 1.3
+        diamond = (np.abs(X) + np.abs(Y) - d) / math.sqrt(2)
+        r = d / math.sqrt(2)
+        c1 = np.sqrt((X - d / 2) ** 2 + (Y - d / 2) ** 2) - r
+        c2 = np.sqrt((X + d / 2) ** 2 + (Y - d / 2) ** 2) - r
+        return np.minimum(diamond, np.minimum(c1, c2))
+
+    def shape(self, u, v):
+        th = 2 * np.pi * u
+        vv = np.clip(v, 0, 1)
+        r = np.interp(vv, self.s, self.prof[:, 0])
+        y = np.interp(vv, self.s, self.prof[:, 1])
+        x, z = r * np.cos(th), r * np.sin(th)
+        topm = smoothstep(self.H - 0.05, self.H, y)
+        raised = 0.13 * smoothstep(0.08, -0.1, self.heart(x, z)) + 0.07 * smoothstep(3.25, 3.45, r)
+        y = y + topm * raised
+        band = smoothstep(1.25, 1.35, y) * smoothstep(1.7, 1.6, y)
+        r2 = r - 0.06 * band * smoothstep(3.9, 4.0, r)
+        return np.stack([r2 * np.cos(th), y, r2 * np.sin(th)], -1)
+
+    def polar(self, P):
+        r = np.hypot(P[..., 0], P[..., 2])
+        th = np.arctan2(P[..., 2], P[..., 0])
+        return r, th
+
+    def dashes(self, P, N):
+        r, th = self.polar(P)
+        a = th * 38 / (2 * np.pi)
+        fa = np.abs(a - np.floor(a) - 0.5)
+        return smoothstep(0.2, 0.1, fa) * smoothstep(0.3, 0.15, np.abs(r - 2.95)) * smoothstep(0.6, 0.9, N[..., 1])
+
+    def detail(self, P, N):
+        hv = self.heart(P[..., 0], P[..., 2])
+        outline = smoothstep(0.08, 0.0, np.abs(hv)) * smoothstep(0.6, 0.9, N[..., 1])
+        d, _ = worley(P, 8, seed=51)
+        pores = -0.012 * (1 - smoothstep(0.0, 0.3, d))
+        return -0.07 * self.dashes(P, N) - 0.03 * outline + 0.014 * fbm(P, 10, 3, seed=52) + pores
+
+    def color(self, P, N, h):
+        r, _ = self.polar(P)
+        y = P[..., 1]
+        n1 = fbm(P, 3, 4, seed=53)
+        dough = mix(col(226, 172, 102), col(206, 146, 78), np.clip(n1 * 1.3 - 0.3, 0, 1))
+        heart = smoothstep(0.08, -0.1, self.heart(P[..., 0], P[..., 2])) * smoothstep(0.6, 0.9, N[..., 1])
+        dough = mix(dough, col(236, 190, 122), 0.6 * heart)
+        toast = smoothstep(3.4, 4.0, r) * smoothstep(0.2, 0.9, N[..., 1]) + smoothstep(0.5, 0.0, np.abs(N[..., 1]) - 0.3)
+        dough = mix(dough, col(184, 118, 56), 0.45 * np.clip(toast, 0, 1))
+        dough = mix(dough, col(160, 100, 48), 0.8 * self.dashes(P, N))
+        wob = 0.05 * (fbm(P, 2.5, 2, seed=54) - 0.5)
+        band = smoothstep(1.28, 1.34, y + wob) * smoothstep(1.66, 1.6, y + wob) * smoothstep(0.5, 0.2, np.abs(N[..., 1]))
+        nutella = mix(col(66, 34, 20), col(96, 54, 32), fbm(P, 6, 2, seed=55))
+        out = mix(dough, nutella, band)
+        return out * (0.93 + 1.6 * np.clip(h, -0.07, 0.03))[..., None]
+
+
+# ---------------------------------------------------------------------------
+# 🍩 Gogoșelele cu zahăr (roz, portocalii, crem)
+# ---------------------------------------------------------------------------
+class Donut(Snack):
+    nu, nv = 112, 64
+    roughness = 0.7
+    R, Ht, Hb, e = 3.5, 1.75, 1.25, 0.72
+
+    def __init__(self, name, base, dark, band, crystal, powder):
+        self.name, self.base, self.dark, self.band, self.crystal, self.powder = name, base, dark, band, crystal, powder
+
+    def shape(self, u, v):
+        th = 2 * np.pi * u
+        ph = np.pi / 2 - np.pi * np.clip(v, 0, 1)
+        c1, s1 = sgnpow(np.cos(ph), self.e), sgnpow(np.sin(ph), self.e)
+        y = np.where(s1 > 0, self.Ht * s1, self.Hb * s1)
+        r = self.R * c1
+        dirs = np.stack([np.cos(th), y / self.Ht, np.sin(th)], -1)
+        r = r * (1 + 0.05 * (fbm(dirs, 1.2, 2, seed=61) - 0.5))
+        return np.stack([r * np.cos(th), y, r * np.sin(th)], -1)
+
+    def detail(self, P, N):
+        d, _ = worley(P, 16, seed=62)
+        sugar = 0.018 * (1 - smoothstep(0.0, 0.45, d))
+        return sugar + 0.02 * fbm(P, 4, 3, seed=63)
+
+    def color(self, P, N, h):
+        n1 = fbm(P, 2.2, 4, seed=64)
+        base = mix(self.base, self.dark, np.clip(n1 * 1.4 - 0.35, 0, 1))
+        eq = np.exp(-(((P[..., 1] + 0.05) / 0.22) ** 2))
+        base = mix(base, self.band, 0.7 * eq)
+        if self.powder:
+            p = fbm(P, 1.4, 4, seed=65)
+            base = mix(base, col(252, 250, 246), smoothstep(0.42, 0.62, p) * smoothstep(-0.3, 0.4, N[..., 1]))
+            patch = fbm(P, 2.0, 3, seed=66)
+            base = mix(base, col(210, 160, 104), 0.6 * smoothstep(0.6, 0.72, patch))
+        d, ident = worley(P, 16, seed=62)
+        crystal = (1 - smoothstep(0.0, 0.4, d)) * (ident < 0.55)
+        base = mix(base, self.crystal, 0.75 * crystal)
+        return base * (0.94 + 1.2 * np.clip(h, -0.03, 0.04))[..., None]
+
+
+SNACKS = [
+    Bueno(),
+    Pillow("PernitaCocos", col(156, 96, 54), col(112, 64, 34), flakes=True),
+    Pillow("PernitaVanilie", col(206, 150, 86), col(168, 110, 56), flakes=False),
+    Cream(),
+    Chip(),
+    Biscuit(),
+    Donut("GogoasaRoz", col(220, 116, 138), col(196, 88, 112), col(238, 176, 186), col(252, 232, 238), False),
+    Donut("GogoasaPortocalie", col(206, 120, 52), col(170, 86, 32), col(232, 178, 112), col(244, 206, 158), False),
+    Donut("GogoasaCrem", col(236, 212, 178), col(214, 176, 130), col(246, 230, 206), col(255, 252, 248), True),
+]
+
+
+# ---------------------------------------------------------------------------
+# GLB (glTF binar) scris de mână, fără biblioteci în plus
+# ---------------------------------------------------------------------------
+def png_bytes(img):
+    b = io.BytesIO()
+    img.save(b, "PNG", optimize=True)
+    return b.getvalue()
+
+
+def write_glb(path, items):
+    buf = bytearray()
+    gl = {
+        "asset": {"version": "2.0", "generator": "DIVA make_snacks.py"},
+        "scene": 0,
+        "scenes": [{"name": "DivaSnacks", "nodes": []}],
+        "nodes": [],
+        "meshes": [],
+        "materials": [],
+        "textures": [],
+        "images": [],
+        "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 33071}],
+        "accessors": [],
+        "bufferViews": [],
+        "buffers": [],
+    }
+
+    def view(data, target=None):
+        while len(buf) % 4:
+            buf.append(0)
+        bv = {"buffer": 0, "byteOffset": len(buf), "byteLength": len(data)}
+        if target:
+            bv["target"] = target
+        buf.extend(data)
+        gl["bufferViews"].append(bv)
+        return len(gl["bufferViews"]) - 1
+
+    def accessor(arr, kind, ctype, target, minmax=False):
+        acc = {"bufferView": view(arr.tobytes(), target), "componentType": ctype, "count": len(arr), "type": kind}
+        if minmax:
+            acc["min"] = arr.min(0).tolist()
+            acc["max"] = arr.max(0).tolist()
+        gl["accessors"].append(acc)
+        return len(gl["accessors"]) - 1
+
+    def texture(img):
+        gl["images"].append({"bufferView": view(png_bytes(img)), "mimeType": "image/png"})
+        gl["textures"].append({"sampler": 0, "source": len(gl["images"]) - 1})
+        return len(gl["textures"]) - 1
+
+    x = 0.0
+    for snack, (P, Nv, UV, tri), color_img, nrm_img in items:
+        pos = accessor(P.astype("<f4"), "VEC3", 5126, 34962, True)
+        nrm = accessor(Nv.astype("<f4"), "VEC3", 5126, 34962)
+        uv = accessor(UV.astype("<f4"), "VEC2", 5126, 34962)
+        idx = accessor(tri.astype("<u4").ravel(), "SCALAR", 5125, 34963)
+        gl["materials"].append(
+            {
+                "name": snack.name,
+                "pbrMetallicRoughness": {
+                    "baseColorTexture": {"index": texture(color_img)},
+                    "metallicFactor": 0.0,
+                    "roughnessFactor": snack.roughness,
+                },
+                "normalTexture": {"index": texture(nrm_img)},
+            }
+        )
+        gl["meshes"].append(
+            {
+                "name": snack.name,
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": pos, "NORMAL": nrm, "TEXCOORD_0": uv},
+                        "indices": idx,
+                        "material": len(gl["materials"]) - 1,
+                    }
+                ],
+            }
+        )
+        width = float(P[:, 0].max() - P[:, 0].min())
+        gl["nodes"].append({"name": snack.name, "mesh": len(gl["meshes"]) - 1, "translation": [x + width / 2, 0, 0]})
+        gl["scenes"][0]["nodes"].append(len(gl["nodes"]) - 1)
+        x += width + 2
+
+    while len(buf) % 4:
+        buf.append(0)
+    gl["buffers"].append({"byteLength": len(buf)})
+    js = json.dumps(gl, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    total = 12 + 8 + len(js) + 8 + len(buf)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, total))
+        f.write(struct.pack("<II", len(js), 0x4E4F534A) + js)
+        f.write(struct.pack("<II", len(buf), 0x004E4942) + bytes(buf))
+
+
+# ---------------------------------------------------------------------------
+# poză de control (randare simplă prin puncte, fără placă video)
+# ---------------------------------------------------------------------------
+def render(snack, data, size=360):
+    P, Np, C = (x.reshape(-1, 3) for x in data)
+    yaw, pitch = math.radians(-35), math.radians(32)
+    Ry = np.array([[math.cos(yaw), 0, math.sin(yaw)], [0, 1, 0], [-math.sin(yaw), 0, math.cos(yaw)]])
+    Rx = np.array([[1, 0, 0], [0, math.cos(pitch), -math.sin(pitch)], [0, math.sin(pitch), math.cos(pitch)]])
+    M = Rx @ Ry
+    Q = P @ M.T
+    Nq = Np @ M.T
+    L = np.array([-0.45, 0.75, 0.5])
+    L /= np.linalg.norm(L)
+    diff = np.clip(Nq @ L, 0, 1)
+    Hh = L + np.array([0, 0, 1.0])
+    Hh /= np.linalg.norm(Hh)
+    spec = np.clip(Nq @ Hh, 0, 1) ** 40 * (1 - snack.roughness) * 0.9
+    shade = C * (0.38 + 0.75 * diff)[:, None] + spec[:, None]
+    lo, hi = Q[:, :2].min(0), Q[:, :2].max(0)
+    scale = (size - 30) / max(hi - lo)
+    px = ((Q[:, 0] - lo[0]) * scale + 15).astype(int)
+    py = (size - 1 - ((Q[:, 1] - lo[1]) * scale + 15)).astype(int)
+    front = Nq[:, 2] > -0.05  # doar fețele întoarse spre cameră
+    Q, shade = Q[front], shade[front]
+    px, py = px[front], py[front]
+    order = np.argsort(Q[:, 2])
+    img = np.full((size + 1, size + 1, 3), 0.93)
+    for oy in (0, 1):
+        for ox in (0, 1):
+            img[py[order] + oy, px[order] + ox] = np.clip(shade[order], 0, 1)
+    img = img[:size, :size]
+    return Image.fromarray((img * 255).astype(np.uint8))
+
+
+def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    preview = "--preview" in sys.argv
+    only = [a for a in sys.argv[1:] if not a.startswith("--")]
+    items, tiles = [], []
+    for snack in SNACKS:
+        if only and snack.name not in only:
+            continue
+        mesh = snack.mesh()
+        color_img, nrm_img, data = snack.bake()
+        print(f"{snack.name:18s} {len(mesh[3]):6d} triunghiuri, mărime {np.ptp(mesh[0], axis=0).round(2)}")
+        items.append((snack, mesh, color_img, nrm_img))
+        if preview:
+            tiles.append(render(snack, data))
+    if not only:
+        OUT.parent.mkdir(exist_ok=True)
+        write_glb(OUT, items)
+        print(f"scris {OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB)")
+    if tiles:
+        cols = 3
+        rows = (len(tiles) + cols - 1) // cols
+        sheet = Image.new("RGB", (cols * 360, rows * 360), (240, 240, 240))
+        for k, t in enumerate(tiles):
+            sheet.paste(t, ((k % cols) * 360, (k // cols) * 360))
+        PREVIEW.parent.mkdir(exist_ok=True)
+        sheet.save(PREVIEW)
+        print(f"scris {PREVIEW.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

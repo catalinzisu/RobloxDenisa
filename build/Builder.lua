@@ -75,6 +75,7 @@ local SNACKS = {
 	{
 		name = "VivaCocos",
 		kind = "Pillow",
+		mesh = "PernitaCocos",
 		crust = Color3.fromRGB(150, 95, 55),
 		seam = Color3.fromRGB(120, 72, 40),
 		cream = Color3.fromRGB(252, 252, 247),
@@ -84,6 +85,7 @@ local SNACKS = {
 	{
 		name = "VivaVanilie",
 		kind = "Pillow",
+		mesh = "PernitaVanilie",
 		crust = Color3.fromRGB(200, 145, 85),
 		seam = Color3.fromRGB(170, 115, 60),
 		cream = Color3.fromRGB(255, 236, 170),
@@ -92,6 +94,7 @@ local SNACKS = {
 	{
 		name = "VivaChips",
 		kind = "Chip",
+		mesh = "Chips",
 		sounds = {
 			{ id = "120048375176233", volume = 1, clip = 1.3 }, -- Chips eating sound effect 3
 			{ id = "9117409728", volume = 0.35 }, -- foșnet de pungă
@@ -100,11 +103,13 @@ local SNACKS = {
 	{
 		name = "KinderBuenoWhite",
 		kind = "Bueno",
+		mesh = "Bueno",
 		sounds = { { id = "86241549825497", volume = 1, clip = 1.3 } }, -- eat_chocolate2
 	},
 	{
 		name = "NutellaBiscuits",
 		kind = "Biscuit",
+		mesh = "Biscuit",
 		sounds = { { id = "121728539387435", volume = 1, clip = 1.3 } }, -- eat_cookie2
 	},
 }
@@ -259,6 +264,8 @@ local function setupSquishy(donut)
 	donut.Anchored = true
 	local originalSize = donut.Size
 	local originalCFrame = donut.CFrame
+	local visual = donut:FindFirstChild("Vizual") -- modelul 3D lipit de gogoașă
+	local visualSize = visual and visual.Size
 	local half = halfExtents(originalCFrame, originalSize)
 	local busy = false
 
@@ -274,8 +281,14 @@ local function setupSquishy(donut)
 			Size = squished,
 			CFrame = originalCFrame - Vector3.new(0, drop, 0),
 		}):Play()
+		if visual then
+			TweenService:Create(visual, squishInfo, { Size = visualSize * Vector3.new(1.2, 0.55, 1.2) }):Play()
+		end
 		waitUntilFree(originalCFrame.Position, half)
 		TweenService:Create(donut, bounceInfo, { Size = originalSize, CFrame = originalCFrame }):Play()
+		if visual then
+			TweenService:Create(visual, bounceInfo, { Size = visualSize }):Play()
+		end
 		task.wait(0.4)
 		busy = false
 	end)
@@ -1108,6 +1121,34 @@ function SNACK_BUILDERS.Biscuit(key, o)
 	)
 end
 
+-- 🍪 Modele 3D realiste: assets/DivaSnacks.glb, importat cu Import 3D și pus în
+-- ServerStorage sub numele „DivaSnacks” (vezi README). Dacă lipsesc, snack-urile
+-- se fac din piese simple, ca înainte.
+local SNACK_MESHES = ServerStorage:FindFirstChild("DivaSnacks")
+local meshesUsed = 0
+
+-- lipește pe `key` o copie a modelului `name`, încăput în cutia `box` (păstrează proporțiile)
+local function meshDeco(key, name, cf, box)
+	local source = SNACK_MESHES and name and SNACK_MESHES:FindFirstChild(name, true)
+	if not (source and source:IsA("MeshPart")) then
+		return nil
+	end
+	local m = source:Clone()
+	m.Name = name
+	local s = math.min(box.X / source.Size.X, box.Z / source.Size.Z)
+	m.Size = source.Size * s
+	m.CFrame = cf
+	m.Anchored = false
+	m.CanCollide = false
+	m.CanQuery = false
+	m.CanTouch = false
+	m.Massless = true
+	m.Parent = key
+	new("WeldConstraint", { Part0 = key, Part1 = m }, m)
+	meshesUsed += 1
+	return m
+end
+
 local SNACK_HITBOX = {
 	Pillow = Vector3.new(8, 2.4, 8),
 	Chip = Vector3.new(7.6, 1.3, 5.4),
@@ -1138,7 +1179,14 @@ local function snackKey(parent, snack, x, top, z)
 			snd:SetAttribute("Clip", s.clip)
 		end
 	end
-	SNACK_BUILDERS[snack.kind](k, CFrame.new(k.Position), snack)
+	local o = CFrame.new(k.Position)
+	local box = if snack.kind == "Biscuit" then Vector3.new(size.Y, size.X, size.Z) else size
+	if not meshDeco(k, snack.mesh, o, box) then
+		SNACK_BUILDERS[snack.kind](k, o, snack)
+	elseif snack.kind == "Pillow" then
+		-- crema iese din capătul dinspre jucător
+		meshDeco(k, "Crema", o * CFrame.new(-4.05, -0.05, 0) * CFrame.Angles(0, 0, math.rad(90)), Vector3.new(2.6, 0, 2.6))
+	end
 	return k
 end
 
@@ -1329,6 +1377,7 @@ local function buildCourse()
 	-- ZONA 2: drumul de gogoșele
 	local zone2 = new("Folder", { Name = "Zona2_Gogosele" }, map)
 	local donutColors = { DONUT, DONUT_DARK, DONUT_GOLD }
+	local donutMeshes = { "GogoasaRoz", "GogoasaPortocalie", "GogoasaCrem" }
 	local n2 = 12
 	x += 3
 	for i = 1, n2 do
@@ -1343,7 +1392,14 @@ local function buildCourse()
 			donutColors[(i - 1) % #donutColors + 1],
 			{ Material = Enum.Material.Sand }
 		)
-		new("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, donut)
+		local look = CFrame.new(donut.Position) * CFrame.Angles(0, i * 1.7, 0)
+		local visual = meshDeco(donut, donutMeshes[(i - 1) % #donutMeshes + 1], look, donut.Size)
+		if visual then
+			visual.Name = "Vizual" -- scriptul îl turtește împreună cu gogoașa
+			donut.Transparency = 1
+		else
+			new("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, donut)
+		end
 		CollectionService:AddTag(donut, "Squishy")
 		sound(donut, "Squish", SOUNDS.Squish, 0.7)
 	end
@@ -2120,6 +2176,11 @@ if type(recording) == "string" then
 end
 if ok then
 	print("🎀 Harta DIVA e gata! Apasă F5 ca s-o testezi.")
+	if meshesUsed > 0 then
+		print("🍪 Modele 3D realiste folosite: " .. meshesUsed)
+	else
+		print("🍪 Snack-uri din piese simple (importă assets/DivaSnacks.glb în ServerStorage pentru cele realiste)")
+	end
 else
 	warn("❌ Constructorul a dat eroare: " .. tostring(err))
 end
