@@ -48,6 +48,11 @@ def sgnpow(x, e):
     return np.sign(x) * np.abs(x) ** e
 
 
+def _smin(a, b, k):
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+    return b * (1 - h) + a * h - k * h * (1 - h)
+
+
 def arclen_inverse(curve, t0, t1, n=20000):
     """Întoarce f(q) -> t astfel încât q în [0,1] să meargă uniform pe lungimea curbei."""
     lo, hi = min(t0, t1), max(t0, t1)
@@ -231,59 +236,80 @@ class Snack:
 # 🍫 Kinder Bueno White
 # ---------------------------------------------------------------------------
 class Bueno(Snack):
+    """Baton cu 4 cocoașe rotunjite, adâncituri ca de lingură între ele, o bază
+    plată puțin mai lată și o linie fină de ciocolată peste. Varianta White:
+    ciocolată albă, cu linia și golurile în maro deschis spre crem."""
+
     name = "Bueno"
-    nu, nv = 128, 64
-    roughness = 0.42
-    a, b, c = 2.3, 1.1, 5.5  # jumătăți: lățime, înălțime, lungime
-    e1, e2 = 0.34, 0.3
+    nu, nv = 112, 80
+    nrm_tex = (1024, 512)
+    roughness = 0.32
+    A, C = 2.3, 5.5  # jumătăți: lățime, lungime
+    BASE, HUMP = 0.62, 1.58  # înălțimea bazei, cât urcă cocoașele peste ea
+    DENTS = (-2.75, 0.0, 2.75)
 
     def __init__(self):
-        a, b, c, e1, e2 = self.a, self.b, self.c, self.e1, self.e2
-        self.lat = arclen_inverse(
-            lambda t: np.stack([a * sgnpow(np.cos(t), e1), b * sgnpow(np.sin(t), e1)], 1), np.pi / 2, -np.pi / 2
+        A, C = self.A, self.C
+        self.outline = arclen_inverse(
+            lambda t: np.stack([A * sgnpow(np.cos(t), 0.25), C * sgnpow(np.sin(t), 0.25)], 1), 0, 2 * np.pi
         )
-        self.lon = arclen_inverse(
-            lambda t: np.stack([a * sgnpow(np.cos(t), e2), c * sgnpow(np.sin(t), e2)], 1), 0, 2 * np.pi
-        )
+
+    def parts(self, x, z):
+        """-> (suprafața de sus, cocoașa fără adâncituri)"""
+        sx = x / self.A
+        arch = np.sqrt(np.clip(1 - (sx / 0.86) ** 2, 0, 1))
+        az = np.abs(z)
+        endf = np.where(az > 4.5, np.sqrt(np.clip(1 - ((az - 4.5) / 0.85) ** 2, 0, 1)), 1.0)
+        hump = self.BASE + self.HUMP * arch * endf
+        top = hump
+        Rd, yc = 0.95, 1.92  # adânciturile: elipsoide „scobite” din cocoașe
+        for zb in self.DENTS:
+            q = (x / 2.5) ** 2 + (z - zb) ** 2
+            bowl = np.where(q < Rd * Rd, yc - Rd * np.sqrt(np.clip(1 - q / (Rd * Rd), 0, 1)), 99.0)
+            top = _smin(top, bowl, 0.14)
+        top = np.maximum(top, self.BASE)
+        return top, hump
 
     def shape(self, u, v):
-        a, b, c = self.a, self.b, self.c
-        th = self.lon(np.mod(u, 1.0))
-        ph = self.lat(np.clip(v, 0, 1))
-        c1, s1 = sgnpow(np.cos(ph), self.e1), sgnpow(np.sin(ph), self.e1)
-        c2, s2 = sgnpow(np.cos(th), self.e2), sgnpow(np.sin(th), self.e2)
-        x, y, z = a * c1 * c2, b * s1, c * c1 * s2
-        top = smoothstep(0.5, 0.95, y / b) * (1 - smoothstep(0.4, 0.66, np.abs(x) / a))
-        y = y + top * (0.1 * np.sin(np.pi * np.clip(np.abs(z) / c, 0, 1)) - 0.22 * np.exp(-((z / 0.7) ** 2)))
+        t = self.outline(np.mod(u, 1.0))
+        rho = np.sin(np.pi * np.clip(v, 0, 1))
+        x = rho * self.A * sgnpow(np.cos(t), 0.25)
+        z = rho * self.C * sgnpow(np.sin(t), 0.25)
+        top, _ = self.parts(x, z)
+        edge = np.clip(1 - rho**24, 0, 1) ** 0.25
+        y = np.where(v < 0.5, top * edge, 0.0)
         return np.stack([x, y, z], -1)
 
-    def rim(self, P):
-        n = fbm(P, 1.6, 3, seed=5) - 0.5
-        ax = np.abs(P[..., 0]) / self.a + 0.12 * n
-        az = np.abs(P[..., 2]) / self.c + 0.05 * n
-        up = smoothstep(-0.25, 0.2, P[..., 1] / self.b)
-        return np.clip(np.maximum(smoothstep(0.66, 0.76, ax), smoothstep(0.93, 0.97, az)) * up, 0, 1)
+    def drizzle(self, P):
+        """0..1: cât de aproape e punctul de linia de ciocolată (în plan, de sus)."""
+        x, z = P[..., 0], P[..., 2]
+        best = np.full(x.shape, 9.0)
+        for amp, period, phase in ((1.95, 3.4, 0.4), (1.75, 2.6, 2.2)):
+            k = 2 * np.pi / period
+            xd = amp * np.sin(k * z + phase)
+            slope = amp * k * np.cos(k * z + phase)
+            best = np.minimum(best, np.abs(x - xd) / np.sqrt(1 + slope**2))
+        onTop = smoothstep(self.BASE - 0.1, self.BASE + 0.15, P[..., 1])
+        return np.clip(1 - (best / 0.065) ** 2, 0, 1) * onTop
+
+    def dent(self, P):
+        top, hump = self.parts(P[..., 0], P[..., 2])
+        return smoothstep(0.03, 0.25, hump - top) * smoothstep(self.BASE, self.BASE + 0.2, P[..., 1])
 
     def detail(self, P, N):
-        rim = self.rim(P)
-        d, _ = worley(P, 6.0, seed=11)
-        crumbs = 0.05 * (1 - smoothstep(0.0, 0.75, d)) + 0.02 * fbm(P, 14, 3, seed=12)
-        choc = 0.004 * fbm(P, 3, 3, seed=13)
-        return choc * (1 - rim) + crumbs * rim
+        line = self.drizzle(P)
+        return 0.05 * np.sqrt(line) + 0.003 * fbm(P, 3, 3, seed=13)
 
     def color(self, P, N, h):
-        rim = self.rim(P)
-        d, ident = worley(P, 6.0, seed=11)
-        grain = 1 - smoothstep(0.0, 0.75, d)
-        crumb = mix(col(78, 44, 26), col(158, 104, 64), grain) * (0.88 + 0.24 * fbm(P, 20, 2, seed=14))[..., None]
-        fleck = (ident < 0.07) & (grain > 0.45)
-        crumb = np.where(fleck[..., None], col(236, 226, 206), crumb)
-        white = col(250, 246, 236) * (0.95 + 0.05 * fbm(P, 2.5, 3, seed=15))[..., None]
-        groove = np.exp(-((P[..., 2] / 0.7) ** 2)) * smoothstep(0.3, 0.9, P[..., 1] / self.b)
-        white = mix(white, col(232, 220, 198), 0.35 * groove)
-        under = smoothstep(-0.2, -0.8, N[..., 1])  # dedesubt puțin mai umbrit
-        white = mix(white, col(226, 218, 204), 0.5 * under)
-        return mix(white, crumb, rim)
+        white = col(250, 247, 240) * (0.965 + 0.035 * fbm(P, 2.0, 3, seed=15))[..., None]
+        # golurile: un pic mai calde, ca ciocolata albă în umbră
+        white = mix(white, col(238, 220, 192), 0.7 * self.dent(P))
+        # baza și dedesubtul: ușor mai mate și mai crem
+        base = smoothstep(self.BASE + 0.05, self.BASE - 0.1, P[..., 1]) * smoothstep(0.2, -0.3, N[..., 1] - 0.6)
+        white = mix(white, col(242, 234, 220), 0.5 * base)
+        line = self.drizzle(P)
+        caramel = mix(col(206, 162, 116), col(186, 138, 94), fbm(P, 6, 2, seed=16))
+        return mix(white, caramel, smoothstep(0.0, 0.35, line))
 
 
 # ---------------------------------------------------------------------------
@@ -376,11 +402,6 @@ class Cream(Snack):
 # ---------------------------------------------------------------------------
 # 🍗 Viva Chips „pulpiță”
 # ---------------------------------------------------------------------------
-def _smin(a, b, k):
-    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
-    return b * (1 - h) + a * h - k * h * (1 - h)
-
-
 class Chip(Snack):
     name = "Chips"
     nu, nv = 144, 64
@@ -741,6 +762,12 @@ def main():
         OUT.parent.mkdir(exist_ok=True)
         write_glb(OUT, items)
         print(f"scris {OUT.relative_to(ROOT)} ({OUT.stat().st_size // 1024} KB)")
+    elif "--glb" in sys.argv:
+        # doar snack-urile alese, ca să reimporți numai ce s-a schimbat
+        part = ROOT / "build" / "snacks" / ("_".join(only) + ".glb")
+        part.parent.mkdir(parents=True, exist_ok=True)
+        write_glb(part, items)
+        print(f"scris {part.relative_to(ROOT)} ({part.stat().st_size // 1024} KB)")
     if tiles:
         cols = 3
         rows = (len(tiles) + cols - 1) // cols
