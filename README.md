@@ -196,11 +196,25 @@ local function getPlayerFromHit(hit)
 	end
 end
 
+-- cântă toate sunetele din obiect; atributul "Clip" (secunde) îl oprește mai devreme
+local playCount = {}
 local function playSound(part)
-	local sound = part:FindFirstChildOfClass("Sound")
-	if sound then
-		sound.PlaybackSpeed = 0.95 + math.random() * 0.12 -- mic variaj, sună mai natural
-		sound:Play()
+	for _, sound in part:GetChildren() do
+		if sound:IsA("Sound") then
+			sound.PlaybackSpeed = 0.95 + math.random() * 0.12 -- mic variaj, sună mai natural
+			sound.TimePosition = 0
+			sound:Play()
+			local clip = sound:GetAttribute("Clip")
+			if clip then
+				local n = (playCount[sound] or 0) + 1
+				playCount[sound] = n
+				task.delay(clip, function()
+					if playCount[sound] == n then
+						sound:Stop()
+					end
+				end)
+			end
+		end
 	end
 end
 

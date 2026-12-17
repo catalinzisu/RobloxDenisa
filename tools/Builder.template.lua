@@ -14,25 +14,21 @@
 ]]
 
 ---------------------------------------------------------------------------
--- ⚙️ CONFIG — pune aici ID-urile după ce urci pozele / găsești sunetele
--- (doar cifrele, ex. "1234567890"; gol = Planul B cu text)
+-- ⚙️ CONFIG — ID-uri de poze / sunete (doar cifrele, ex. "1234567890"; gol = fără)
+-- Sunetele sunt din Creator Store (creatori verificați). Sunetele snack-urilor
+-- sunt mai jos, în SNACKS.
 ---------------------------------------------------------------------------
 local IMAGES = {
-	VivaCocos = "",
-	VivaVanilie = "",
-	VivaChips = "",
-	KinderBueno = "",
-	NutellaBiscuits = "",
 	CincToGo = "", -- logo-ul 5 to go, pe tejghea
 	Poza = "", -- (opțional) poza ei, în rama din camera surpriză
 	Confetti = "", -- (opțional) textura de confetti
 }
 
 local SOUNDS = {
-	KeyClick = "",
-	Squish = "",
-	Fanfare = "",
-	Sip = "",
+	KeyClick = "9113147007", -- Apple Keyboard 98 (tastele HAPPYBIRTHDAY)
+	Squish = "105700379238132", -- Squish a Dumpling (gogoșelele)
+	Fanfare = "9117240781", -- Party Horn 7 (camera surpriză)
+	Sip = "9113861348", -- Comic Slurp 1 (latte)
 	Music = "",
 }
 
@@ -44,9 +40,20 @@ local KEY_TEXT_YAW = 0
 ---------------------------------------------------------------------------
 local PINK = Color3.fromRGB(255, 105, 180)
 local PASTEL = Color3.fromRGB(255, 192, 218)
-local DONUT = Color3.fromRGB(255, 145, 175)
-local DONUT_DARK = Color3.fromRGB(230, 90, 140)
-local DONUT_GOLD = Color3.fromRGB(255, 170, 90)
+-- gogoșelele din poză: roz, portocalii și crem, cu zahăr
+local DONUT = Color3.fromRGB(228, 135, 155)
+local DONUT_DARK = Color3.fromRGB(208, 128, 62)
+local DONUT_GOLD = Color3.fromRGB(240, 205, 170)
+-- snack-urile 3D
+local CHIP = Color3.fromRGB(238, 190, 105)
+local CHIP_DARK = Color3.fromRGB(200, 135, 58)
+local BUENO_WHITE = Color3.fromRGB(250, 244, 230)
+local COCOA = Color3.fromRGB(95, 60, 40)
+local HAZELNUT = Color3.fromRGB(205, 155, 100)
+local BISCUIT = Color3.fromRGB(225, 165, 90)
+local BISCUIT_DARK = Color3.fromRGB(190, 125, 60)
+local BISCUIT_LIGHT = Color3.fromRGB(242, 192, 118)
+local NUTELLA = Color3.fromRGB(80, 45, 25)
 local LILAC = Color3.fromRGB(200, 150, 255)
 local CREAM = Color3.fromRGB(255, 245, 250)
 local GOLD = Color3.fromRGB(255, 215, 120)
@@ -57,12 +64,44 @@ local FROG = Color3.fromRGB(140, 215, 125)
 local BEAR = Color3.fromRGB(225, 185, 150)
 local PLUM = Color3.fromRGB(70, 50, 90)
 
+-- tastele din Zona 1, în ordinea de pe traseu
+-- sounds: id = asset id din Creator Store, clip = câte secunde se aude
 local SNACKS = {
-	{ text = "VIVA COCOS 🥥", image = "VivaCocos" },
-	{ text = "VIVA VANILIE 🍦", image = "VivaVanilie" },
-	{ text = "VIVA CHIPS 🍗", image = "VivaChips" },
-	{ text = "KINDER BUENO WHITE 🤍", image = "KinderBueno" },
-	{ text = "NUTELLA BISCUITS 🍪", image = "NutellaBiscuits" },
+	{
+		name = "VivaCocos",
+		kind = "Pillow",
+		crust = Color3.fromRGB(150, 95, 55),
+		seam = Color3.fromRGB(120, 72, 40),
+		cream = Color3.fromRGB(252, 252, 247),
+		flakes = true,
+		sounds = { { id = "85966377291898", volume = 1, clip = 1 } }, -- crunch
+	},
+	{
+		name = "VivaVanilie",
+		kind = "Pillow",
+		crust = Color3.fromRGB(200, 145, 85),
+		seam = Color3.fromRGB(170, 115, 60),
+		cream = Color3.fromRGB(255, 236, 170),
+		sounds = { { id = "85966377291898", volume = 1, clip = 1 } }, -- crunch
+	},
+	{
+		name = "VivaChips",
+		kind = "Chip",
+		sounds = {
+			{ id = "120048375176233", volume = 1, clip = 1.3 }, -- Chips eating sound effect 3
+			{ id = "9117409728", volume = 0.35 }, -- foșnet de pungă
+		},
+	},
+	{
+		name = "KinderBuenoWhite",
+		kind = "Bueno",
+		sounds = { { id = "86241549825497", volume = 1, clip = 1.3 } }, -- eat_chocolate2
+	},
+	{
+		name = "NutellaBiscuits",
+		kind = "Biscuit",
+		sounds = { { id = "121728539387435", volume = 1, clip = 1.3 } }, -- eat_cookie2
+	},
 }
 
 --@@SOURCES@@
@@ -354,6 +393,200 @@ local function buildLighting()
 end
 
 ---------------------------------------------------------------------------
+-- 🍫 Snack-uri 3D (tastele din Zona 1)
+-- Tasta = o cutie invizibilă (pe ea calci și ea se mișcă); snack-ul e lipit
+-- de ea cu WeldConstraint, așa că se apasă împreună cu ea.
+---------------------------------------------------------------------------
+local function deco(key, origin, name, size, offset, color, material, shape)
+	local part = new("Part", {
+		Name = name,
+		Size = size,
+		CFrame = origin * offset,
+		Anchored = false,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Massless = true,
+		CastShadow = shape ~= nil,
+		Color = color,
+		Material = material or Enum.Material.SmoothPlastic,
+		TopSurface = Enum.SurfaceType.Smooth,
+		BottomSurface = Enum.SurfaceType.Smooth,
+	}, key)
+	if shape == "sphere" then
+		new("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, part)
+	elseif shape == "cylinder" then
+		part.Shape = Enum.PartType.Cylinder
+		part.Size = size
+	end
+	new("WeldConstraint", { Part0 = key, Part1 = part }, part)
+	return part
+end
+
+local SAND = Enum.Material.Sand
+local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- cilindru culcat → vertical
+local SNACK_BUILDERS = {}
+
+-- perniță Viva (cocos / vanilie), cu crema ieșind spre jucător
+function SNACK_BUILDERS.Pillow(key, o, snack)
+	local crust = snack.crust
+	deco(key, o, "Miez", Vector3.new(7, 1.8, 7), CFrame.new(0, -0.2, 0), crust, SAND)
+	deco(key, o, "Pernita", Vector3.new(8.2, 2.6, 8.2), CFrame.new(0, -0.1, 0), crust, SAND, "sphere")
+	for _, sz in { -1, 1 } do
+		deco(key, o, "Margine", Vector3.new(8.4, 0.5, 1.3), CFrame.new(0, -0.3, 3.9 * sz), crust, SAND)
+		for j = -3, 3 do
+			deco(key, o, "Zimt", Vector3.new(0.18, 0.56, 1.32), CFrame.new(j * 1.15, -0.3, 3.9 * sz), snack.seam, SAND)
+		end
+	end
+	deco(key, o, "Crema", Vector3.new(2.6, 1.3, 3), CFrame.new(-3.9, 0, 0), snack.cream, nil, "sphere")
+	deco(
+		key,
+		o,
+		"CremaVarf",
+		Vector3.new(1.3, 1, 1.4),
+		CFrame.new(-4.6, 0.45, 0) * CFrame.Angles(0, 0, math.rad(-25)),
+		snack.cream,
+		nil,
+		"sphere"
+	)
+	if snack.flakes then
+		local rng = Random.new(7)
+		for _ = 1, 12 do
+			local fx, fz = rng:NextNumber(-2.6, 2.6), rng:NextNumber(-2.6, 2.6)
+			local r2 = (fx / 4.1) ^ 2 + (fz / 4.1) ^ 2
+			local y = -0.1 + 1.3 * math.sqrt(math.max(0, 1 - r2)) + 0.02
+			deco(
+				key,
+				o,
+				"FulgCocos",
+				Vector3.new(0.5, 0.08, 0.28),
+				CFrame.new(fx, y, fz) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+				WHITE
+			)
+		end
+	end
+end
+
+-- chips Viva în formă de pulpiță, cu model de vafă
+function SNACK_BUILDERS.Chip(key, o)
+	local h = 1.3
+	deco(key, o, "Pulpa", Vector3.new(5.6, h, 5.4), CFrame.new(1, 0, 0), CHIP, SAND, "sphere")
+	deco(key, o, "Picior", Vector3.new(3.2, 1, 1.7), CFrame.new(-2.6, -0.05, 0), CHIP, SAND)
+	for _, sz in { -1, 1 } do
+		deco(key, o, "Os", Vector3.new(1.6, 1, 1.5), CFrame.new(-4.2, -0.05, 0.7 * sz), CHIP, SAND, "sphere")
+	end
+	local diamond = CFrame.Angles(0, math.rad(45), 0)
+	for gx = -1, 3 do
+		for gz = -2, 2 do
+			local lx, lz = gx * 1.05, gz * 1.05
+			local r2 = ((lx - 1) / 2.8) ^ 2 + (lz / 2.7) ^ 2
+			if r2 < 0.7 then
+				local y = (h / 2) * math.sqrt(1 - r2) - 0.03
+				deco(key, o, "Vafa", Vector3.new(0.5, 0.1, 0.5), CFrame.new(lx, y, lz) * diamond, CHIP_DARK, SAND)
+			end
+		end
+	end
+	for _, lx in { -3.4, -2.2 } do
+		deco(key, o, "Vafa", Vector3.new(0.45, 0.1, 0.45), CFrame.new(lx, 0.47, 0) * diamond, CHIP_DARK, SAND)
+	end
+end
+
+-- baton Kinder Bueno White: 4 cocoașe albe cu dungi de cacao
+function SNACK_BUILDERS.Bueno(key, o)
+	deco(key, o, "Baza", Vector3.new(4.6, 1.1, 11), CFrame.new(0, -0.55, 0), BUENO_WHITE)
+	for i = 0, 3 do
+		local z = -4.05 + i * 2.7
+		deco(key, o, "Cocoasa", Vector3.new(4.4, 2, 2.75), CFrame.new(0, 0.1, z), BUENO_WHITE, nil, "sphere")
+		for _, yaw in { 28, -28 } do
+			deco(
+				key,
+				o,
+				"DungaCacao",
+				Vector3.new(2.6, 0.12, 0.22),
+				CFrame.new(0, 1.06, z) * CFrame.Angles(0, math.rad(yaw), 0),
+				COCOA
+			)
+		end
+	end
+	for _, sz in { -1, 1 } do
+		deco(key, o, "Napolitana", Vector3.new(3.8, 1.4, 0.12), CFrame.new(0, -0.2, 5.52 * sz), HAZELNUT)
+		deco(key, o, "CremaAlune", Vector3.new(2.6, 0.6, 0.14), CFrame.new(0, -0.2, 5.53 * sz), COCOA)
+	end
+end
+
+-- biscuit Nutella: doi biscuiți rotunzi cu cremă la mijloc și o inimioară
+function SNACK_BUILDERS.Biscuit(key, o)
+	local function disc(name, height, diameter, x, y, z, color, material)
+		return deco(
+			key,
+			o,
+			name,
+			Vector3.new(height, diameter, diameter),
+			CFrame.new(x, y, z) * UPRIGHT,
+			color,
+			material,
+			"cylinder"
+		)
+	end
+	disc("BiscuitJos", 0.8, 8, 0, -0.7, 0, BISCUIT, SAND)
+	disc("Nutella", 0.6, 7.5, 0, 0, 0, NUTELLA)
+	disc("BiscuitSus", 0.8, 8, 0, 0.7, 0, BISCUIT, SAND)
+	for i = 1, 22 do
+		local a = i / 22 * math.pi * 2
+		deco(
+			key,
+			o,
+			"Bulina",
+			Vector3.new(0.35, 0.35, 0.35),
+			CFrame.new(math.cos(a) * 3.45, 1.1, math.sin(a) * 3.45),
+			BISCUIT_DARK,
+			SAND,
+			"sphere"
+		)
+	end
+	-- inimioara (vârful spre jucător)
+	for _, sz in { -1, 1 } do
+		disc("Inimioara", 0.2, 1.7, 0.45, 1.15, 0.6 * sz, BISCUIT_LIGHT, SAND)
+	end
+	deco(
+		key,
+		o,
+		"Inimioara",
+		Vector3.new(1.7, 0.2, 1.7),
+		CFrame.new(-0.35, 1.15, 0) * CFrame.Angles(0, math.rad(45), 0),
+		BISCUIT_LIGHT,
+		SAND
+	)
+end
+
+local SNACK_HITBOX = {
+	Pillow = Vector3.new(8, 2.4, 8),
+	Chip = Vector3.new(7.6, 1.3, 5.4),
+	Bueno = Vector3.new(4.6, 2.2, 11),
+	Biscuit = Vector3.new(2.2, 8, 8), -- cilindru: înălțime, diametru
+}
+
+local function snackKey(parent, snack, x, top, z)
+	local size = SNACK_HITBOX[snack.kind]
+	local k
+	if snack.kind == "Biscuit" then
+		k = cylinder(parent, snack.name, size.X, size.Y, x, top - size.X, z, BISCUIT)
+	else
+		k = block(parent, snack.name, size, x, top, z, WHITE)
+	end
+	k.Transparency = 1
+	CollectionService:AddTag(k, "PressKey")
+	for i, s in snack.sounds do
+		local snd = sound(k, "Sunet" .. i, s.id, s.volume)
+		if s.clip then
+			snd:SetAttribute("Clip", s.clip)
+		end
+	end
+	SNACK_BUILDERS[snack.kind](k, CFrame.new(k.Position), snack)
+	return k
+end
+
+---------------------------------------------------------------------------
 -- 🛤️ Traseul
 ---------------------------------------------------------------------------
 local BASE = 10 -- înălțimea traseului
@@ -368,16 +601,12 @@ local function checkpoint(n, x, top)
 	return cp
 end
 
-local function key(parent, size, x, top, z, color, textColor, text, imageId)
+local function key(parent, size, x, top, z, color, textColor, text)
 	local k = block(parent, "Tasta", size, x, top, z, color)
 	k.CFrame = CFrame.lookAt(k.Position, k.Position + FORWARD) * CFrame.Angles(0, math.rad(KEY_TEXT_YAW), 0)
 	CollectionService:AddTag(k, "PressKey")
 	sound(k, "Click", SOUNDS.KeyClick, 0.6)
-	if imageId and imageId ~= "" then
-		decal(k, Enum.NormalId.Top, imageId)
-	else
-		surfaceText(k, Enum.NormalId.Top, text, textColor)
-	end
+	surfaceText(k, Enum.NormalId.Top, text, textColor)
 	return k
 end
 
@@ -412,18 +641,7 @@ local function buildCourse()
 	for i = 1, n1 do
 		x = 4 + i * 11
 		local snack = SNACKS[(i - 1) % #SNACKS + 1]
-		local pink = i % 2 == 1
-		key(
-			zone1,
-			Vector3.new(8, 2, 8),
-			x,
-			BASE + 1 + 1.2 * math.sin(i * 0.7),
-			wave(i, n1, 6),
-			pink and PINK or CREAM,
-			pink and WHITE or PINK,
-			snack.text,
-			IMAGES[snack.image]
-		)
+		snackKey(zone1, snack, x, BASE + 1 + 1.2 * math.sin(i * 0.7), wave(i, n1, 6))
 	end
 	x += 13
 	checkpoint(1, x, BASE)
