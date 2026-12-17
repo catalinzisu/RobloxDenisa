@@ -14,6 +14,7 @@ local POZE = {
 	{ id = "", inalta = true, desen = "🐴", text = "Diva călare", fundal = Color3.fromRGB(150, 200, 255) },
 	{ id = "", inalta = true, desen = "👑", text = "DIVA", fundal = Color3.fromRGB(200, 150, 255) },
 	{ id = "", inalta = true, desen = "💋", text = "Pupici", fundal = Color3.fromRGB(255, 120, 170) },
+	{ id = "", inalta = true, desen = "🐎", text = "Diva și calul alb", fundal = Color3.fromRGB(235, 70, 100) },
 	{ id = "", inalta = false, desen = "🎓", text = "Absolventele", fundal = Color3.fromRGB(80, 195, 215) },
 }
 
@@ -214,7 +215,7 @@ local function framedPhoto(name, cf, poza, url, scale)
 	return model, h
 end
 
--- pe traseu: panouri mari, stânga-dreapta, întoarse spre cine vine
+-- scenele 3D de pe traseu: de unde până unde (pe axa X)
 local TRASEU_START, TRASEU_FINAL = 45, 540
 local total = math.min(#POZE, #LOCURI)
 
@@ -229,19 +230,6 @@ for i, poza in ipairs(POZE) do
 		url = imageUrl(poza.id)
 	end
 	framedPhoto("Poza" .. i, onWall(loc[1], loc[2], 12), poza, url, 1)
-
-	local px = TRASEU_START
-	if total > 1 then
-		px = TRASEU_START + (TRASEU_FINAL - TRASEU_START) * (i - 1) / (total - 1)
-	end
-	local side = i % 2 == 0 and 1 or -1
-	-- zona finală urcă, așa că urcă și panourile
-	local pos = Vector3.new(px, 23 + math.max(0, px - 440) * 0.08, side * 26)
-	local cf = CFrame.lookAt(pos, Vector3.new(px - 45, pos.Y - 4, 0))
-	local model, h = framedPhoto("PozaTraseu" .. i, cf, poza, url, 2.2)
-	local poleTop = pos.Y - h / 2
-	local behind = cf * CFrame.new(0, 0, 0.6)
-	box(model, "Stalp", Vector3.new(1, poleTop + 2, 1), CFrame.new(behind.Position.X, poleTop / 2 + 1, behind.Position.Z), WHITE)
 end
 
 ---------------------------------------------------------------------------
@@ -339,86 +327,366 @@ for _, g in ipairs(GIGANTICE) do
 	end
 end
 
--- 🐴 animalele din pozele voastre, pe marginea traseului
-local function animal(name, position, lookAt, s)
-	local model = Instance.new("Model")
-	model.Name = name
-	model.Parent = root
-	local base = CFrame.lookAt(position, Vector3.new(lookAt.X, position.Y, lookAt.Z))
-	-- pitch: negativ = partea din față coboară; tilt = înclinare laterală
-	local function piece(pieceName, size, px, py, pz, color, pitch, tilt)
-		local part = blob(
-			model,
-			pieceName,
-			size * s,
-			base * CFrame.new(px * s, py * s, pz * s) * CFrame.Angles(math.rad(pitch or 0), 0, math.rad(tilt or 0)),
-			color
-		)
+---------------------------------------------------------------------------
+-- 🎬 Scene 3D pe traseu, inspirate din amintirile voastre
+---------------------------------------------------------------------------
+local rgb = Color3.fromRGB
+local SKIN = rgb(250, 214, 192)
+local BROWN = rgb(112, 78, 54)
+local REDHAIR = rgb(176, 44, 34)
+local BLACK = rgb(34, 34, 40)
+local WOOD = rgb(205, 150, 85)
+local HOTPINK = rgb(240, 30, 105)
+
+-- unelte de construit în coordonate locale: x lateral, y sus, -z = fața scenei
+local function kit(model, base, s)
+	local function place(make, size, x, y, z, color, rx, ry, rz)
+		local cf = base * CFrame.new(x * s, y * s, z * s) * CFrame.Angles(math.rad(rx or 0), math.rad(ry or 0), math.rad(rz or 0))
+		local part = make(model, "Piesa", size * s, cf, color)
 		part.CanQuery = false
 		part.CanTouch = false
+		part.CastShadow = false
 		return part
 	end
-	return piece, model, base
+	local k = {}
+	function k.ball(...)
+		return place(blob, ...)
+	end
+	function k.box(...)
+		return place(box, ...)
+	end
+	-- „braț” rotunjit între două puncte locale
+	function k.limb(a, b, thick, color)
+		local from, to = base * (a * s), base * (b * s)
+		local part = blob(model, "Piesa", Vector3.new(thick * s, thick * s, (to - from).Magnitude + thick * 0.5 * s), CFrame.lookAt((from + to) / 2, to), color)
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+	end
+	return k
 end
 
-local function horse(name, position, lookAt, s, coat, mane, hoof, star)
-	local piece, model, base = animal(name, position, lookAt, s)
-	piece("Corp", Vector3.new(2, 2.1, 4.2), 0, 3.4, 0, coat)
-	piece("Piept", Vector3.new(1.8, 2.1, 1.7), 0, 3.6, -1.5, coat)
-	piece("Crupa", Vector3.new(2, 2.2, 1.9), 0, 3.5, 1.4, coat)
-	piece("Gat", Vector3.new(1.1, 2.8, 1.4), 0, 4.9, -2.3, coat, -35)
-	piece("Cap", Vector3.new(0.95, 1, 2.1), 0, 5.95, -3.4, coat, -30)
-	piece("Bot", Vector3.new(0.75, 0.7, 0.8), 0, 5.5, -4.2, coat)
+local V = Vector3.new
+
+-- o = { hair, top, pants, shoes, puffer, hands = { dreapta(+x), stanga(-x) }, pose, turn, kiss, bun, helmet, cap, stole }
+local function girl(model, base, s, o)
+	local k = kit(model, base, s)
+	local h = kit(model, base * CFrame.Angles(0, math.rad(o.turn or 0), 0), s)
+
+	-- corp
+	if o.puffer then
+		for i = 0, 2 do
+			k.ball(V(1.75 - i * 0.08, 0.85, 1.3), 0, 2.15 + i * 0.55, 0, o.top)
+		end
+		k.ball(V(1.25, 0.55, 1.15), 0, 3.62, 0.05, o.top)
+		k.box(V(0.06, 1.5, 0.06), 0, 2.7, -0.64, o.zip or WHITE)
+	else
+		k.ball(V(1.5, 2.2, 1.05), 0, 2.75, 0, o.top)
+		k.ball(V(1.5, 0.7, 0.95), 0, 3.3, 0, o.top)
+	end
+	k.ball(V(0.5, 0.7, 0.5), 0, 3.65, 0, SKIN)
+
+	-- picioare
+	for _, sx in ipairs({ -1, 1 }) do
+		if o.pose == "ride" then
+			k.ball(V(0.7, 2, 0.8), 1.0 * sx, 1.15, -0.1, o.pants, 0, 0, 12 * sx)
+			k.ball(V(0.5, 0.42, 0.95), 1.2 * sx, 0.15, -0.3, o.shoes)
+		elseif o.pose ~= "sit" then
+			k.ball(V(0.68, 2.2, 0.72), 0.37 * sx, 1.1, 0, o.pants)
+			k.ball(V(0.55, 0.4, 0.95), 0.38 * sx, 0.2, -0.15, o.shoes)
+		end
+	end
+
+	-- brațe cu cot
+	for i, sx in ipairs({ 1, -1 }) do
+		local hand = o.hands and o.hands[i] or V(1.15 * sx, 1.75, -0.1)
+		local shoulder = V(0.72 * sx, 3.25, 0)
+		local elbow = (shoulder + hand) / 2 + V(0.28 * sx, -0.25, 0.05)
+		local thick = o.puffer and 0.68 or 0.5
+		k.limb(shoulder, elbow, thick, o.top)
+		k.limb(elbow, hand, thick * 0.9, o.top)
+		k.ball(V(0.34, 0.34, 0.34), hand.X, hand.Y, hand.Z, SKIN)
+	end
+
+	-- cap și față
+	h.ball(V(1.5, 1.6, 1.4), 0, 4.35, 0, SKIN)
+	h.ball(V(0.13, 0.15, 0.14), 0, 4.2, -0.69, SKIN)
+	for _, sx in ipairs({ -1, 1 }) do
+		h.ball(V(0.3, 0.3, 0.1), 0.31 * sx, 4.38, -0.62, WHITE)
+		h.ball(V(0.2, 0.26, 0.1), 0.31 * sx, 4.37, -0.66, rgb(70, 95, 115))
+		h.ball(V(0.1, 0.14, 0.06), 0.31 * sx, 4.37, -0.7, DARK)
+		h.ball(V(0.06, 0.06, 0.04), 0.31 * sx + 0.05, 4.43, -0.72, WHITE)
+		h.ball(V(0.36, 0.07, 0.1), 0.32 * sx, 4.54, -0.64, DARK, 0, 0, 8 * sx)
+		h.ball(V(0.32, 0.06, 0.07), 0.32 * sx, 4.7, -0.6, o.hair, 0, 0, -6 * sx)
+		h.ball(V(0.26, 0.14, 0.07), 0.46 * sx, 4.1, -0.52, rgb(255, 170, 180))
+	end
+	if o.kiss then
+		h.ball(V(0.22, 0.2, 0.18), 0, 3.93, -0.62, rgb(215, 85, 115))
+	else
+		h.ball(V(0.2, 0.07, 0.08), -0.08, 3.94, -0.62, rgb(205, 75, 105), 0, 0, -14)
+		h.ball(V(0.2, 0.07, 0.08), 0.08, 3.94, -0.62, rgb(205, 75, 105), 0, 0, 14)
+	end
+
+	-- păr
+	h.ball(V(1.7, 1.7, 1.35), 0, 4.5, 0.24, o.hair)
+	if o.bun then
+		h.ball(V(1.5, 0.5, 0.9), 0, 4.98, -0.12, o.hair)
+		h.ball(V(0.55, 0.55, 0.55), 0, 4.5, 1, o.hair)
+	else
+		h.ball(V(1.5, 2.5, 0.55), 0, 3.6, 0.62, o.hair)
+		for _, sx in ipairs({ -1, 1 }) do
+			h.ball(V(0.85, 0.42, 0.6), 0.38 * sx, 4.98, -0.36, o.hair, 0, 0, -24 * sx)
+			h.ball(V(0.4, 2.4, 0.5), 0.76 * sx, 3.72, -0.12, o.hair)
+		end
+	end
+
+	if o.helmet then
+		h.ball(V(1.85, 1.35, 1.8), 0, 5, 0.06, o.helmet)
+		h.ball(V(1.9, 0.26, 1.86), 0, 4.82, 0.04, CREAM)
+		h.ball(V(1.2, 0.14, 0.6), 0, 4.78, -0.85, o.helmet)
+	end
+	if o.cap then
+		h.ball(V(1.75, 0.7, 1.65), 0, 5.12, 0.1, BLACK)
+		h.box(V(1.9, 0.12, 1.9), 0, 5.46, 0.1, BLACK, 0, 45, 0)
+		h.box(V(0.05, 0.8, 0.05), 1.1, 5.05, 0.1, GOLD)
+		h.ball(V(0.16, 0.3, 0.16), 1.1, 4.6, 0.1, GOLD)
+		for i = -2, 2 do
+			h.ball(V(0.36, 0.3, 0.36), i * 0.27, 5.6, -0.35 + math.abs(i) * 0.2, i % 2 == 0 and WHITE or rgb(255, 180, 205))
+		end
+	end
+	if o.stole then
+		for _, sx in ipairs({ -1, 1 }) do
+			k.box(V(0.42, 2, 0.12), 0.36 * sx, 2.55, -0.56, o.stole)
+			k.ball(V(0.2, 0.2, 0.08), 0.36 * sx, 2.0, -0.65, GOLD)
+		end
+	end
+end
+
+local function horse(model, base, s, coat, mane, star)
+	local k = kit(model, base, s)
+	k.ball(V(2, 2.1, 4.2), 0, 3.4, 0, coat)
+	k.ball(V(1.8, 2.1, 1.7), 0, 3.6, -1.5, coat)
+	k.ball(V(2, 2.2, 1.9), 0, 3.5, 1.4, coat)
+	k.ball(V(1.1, 2.8, 1.4), 0, 4.9, -2.3, coat, -35)
+	k.ball(V(0.95, 1, 2.1), 0, 5.95, -3.4, coat, -30)
+	k.ball(V(0.75, 0.7, 0.8), 0, 5.5, -4.2, coat)
 	if star then
-		piece("Stea", Vector3.new(0.3, 0.3, 0.3), 0, 6.1, -4.05, WHITE)
+		k.ball(V(0.3, 0.3, 0.3), 0, 6.1, -4.05, WHITE)
 	end
 	for _, sx in ipairs({ -1, 1 }) do
-		piece("Ureche", Vector3.new(0.28, 0.7, 0.25), 0.3 * sx, 6.7, -2.9, coat)
-		piece("OchiAlb", Vector3.new(0.12, 0.34, 0.36), 0.44 * sx, 6.1, -3.4, WHITE)
-		piece("Ochi", Vector3.new(0.14, 0.26, 0.26), 0.47 * sx, 6.1, -3.42, DARK)
-		piece("Nara", Vector3.new(0.12, 0.14, 0.12), 0.2 * sx, 5.55, -4.56, DARK)
+		k.ball(V(0.28, 0.7, 0.25), 0.3 * sx, 6.7, -2.9, coat)
+		k.ball(V(0.12, 0.34, 0.36), 0.44 * sx, 6.1, -3.4, WHITE)
+		k.ball(V(0.14, 0.26, 0.26), 0.47 * sx, 6.1, -3.42, DARK)
+		k.ball(V(0.12, 0.14, 0.12), 0.2 * sx, 5.55, -4.56, DARK)
 		for _, pz in ipairs({ -1.5, 1.5 }) do
-			piece("Picior", Vector3.new(0.65, 3.4, 0.75), 0.6 * sx, 1.7, pz, coat)
-			piece("Copita", Vector3.new(0.7, 0.5, 0.85), 0.6 * sx, 0.25, pz, hoof)
+			k.ball(V(0.65, 3.4, 0.75), 0.6 * sx, 1.7, pz, coat)
+			k.ball(V(0.7, 0.5, 0.85), 0.6 * sx, 0.25, pz, rgb(95, 80, 74))
 		end
 	end
-	for k = 0, 4 do
-		piece("Coama", Vector3.new(0.4, 0.95, 0.75), 0, 6.5 - k * 0.45, -2.55 + k * 0.32, mane, -35)
+	for i = 0, 4 do
+		k.ball(V(0.4, 0.95, 0.75), 0, 6.5 - i * 0.45, -2.55 + i * 0.32, mane, -35)
 	end
-	piece("Coada", Vector3.new(0.5, 2.6, 0.6), 0, 2.9, 2.5, mane, -12)
-	bow(model, base * CFrame.new(0, 3.9 * s, -2.5 * s), 0.8 * s, PINK)
+	k.ball(V(0.5, 2.6, 0.6), 0, 2.9, 2.5, mane, -12)
+	return k
 end
 
-local function orangeCat(position, lookAt, s)
-	local GINGER = Color3.fromRGB(225, 160, 95)
-	local STRIPE = Color3.fromRGB(195, 125, 65)
-	local piece = animal("PisicaPortocalie", position, lookAt, s)
-	piece("Corp", Vector3.new(1.8, 2.6, 1.8), 0, 1.4, 0.2, GINGER)
-	piece("Piept", Vector3.new(1.1, 1.6, 0.6), 0, 1.6, -0.55, WHITE)
-	piece("Cap", Vector3.new(1.7, 1.5, 1.5), 0, 3.2, -0.2, GINGER)
-	piece("Bot", Vector3.new(0.8, 0.5, 0.45), 0, 2.95, -0.85, WHITE)
-	piece("Nas", Vector3.new(0.18, 0.13, 0.12), 0, 3.08, -1.07, PINK)
-	for _, sx in ipairs({ -1, 1 }) do
-		piece("Ureche", Vector3.new(0.5, 0.85, 0.3), 0.55 * sx, 3.95, -0.1, GINGER, 0, -18 * sx)
-		piece("UrecheRoz", Vector3.new(0.28, 0.55, 0.1), 0.54 * sx, 3.92, -0.23, PINK, 0, -18 * sx)
-		piece("Ochi", Vector3.new(0.34, 0.36, 0.14), 0.38 * sx, 3.35, -0.85, GOLD)
-		piece("Pupila", Vector3.new(0.14, 0.28, 0.08), 0.38 * sx, 3.35, -0.93, DARK)
-		piece("PiciorFata", Vector3.new(0.5, 1.5, 0.5), 0.4 * sx, 0.9, -0.65, GINGER)
-		piece("Labuta", Vector3.new(0.5, 0.4, 0.8), 0.4 * sx, 0.2, -0.85, WHITE)
-		for k = -1, 1, 2 do
-			piece("Mustata", Vector3.new(0.75, 0.03, 0.03), 0.65 * sx, 2.95 + k * 0.07, -0.95, WHITE, 0, k * 8 * sx)
-		end
-	end
-	for k = -1, 1 do
-		piece("Dunga", Vector3.new(0.13, 0.4, 0.14), k * 0.25, 3.75, -0.69, STRIPE)
-	end
-	piece("Coada", Vector3.new(0.4, 0.4, 2), 1, 0.35, 0.1, GINGER)
-	piece("VarfCoada", Vector3.new(0.42, 0.42, 0.6), 1, 0.35, -0.8, WHITE)
-end
+local SCENE = {
+	{
+		text = "Diva și pisica 🐱",
+		build = function(model, base, s, k)
+			k.box(V(8, 6.6, 0.3), 0, 3.3, 1.8, rgb(238, 234, 232))
+			k.box(V(2.2, 6, 0.3), -2.5, 3, 1.6, rgb(240, 230, 200))
+			k.box(V(0.25, 6.2, 0.5), -1.3, 3.1, 1.55, rgb(125, 30, 60))
+			for _, py in ipairs({ 1.2, 3, 4.8 }) do
+				k.box(V(1.5, 1.3, 0.1), -2.6, py, 1.42, rgb(225, 214, 182))
+			end
+			k.ball(V(0.55, 0.14, 0.14), -1.75, 3, 1.3, WHITE)
+			girl(model, base, s, {
+				hair = BROWN, top = BLACK, zip = rgb(90, 90, 100), pants = rgb(95, 98, 108), shoes = WHITE, puffer = true,
+				hands = { V(0.75, 2.3, -1.15), V(-0.65, 2.2, -1.2) },
+			})
+			local GINGER, STRIPE = rgb(226, 162, 98), rgb(196, 128, 70)
+			k.ball(V(2, 1.05, 0.95), -0.05, 2.7, -1.05, GINGER, 0, 0, 14)
+			k.ball(V(1.1, 0.75, 0.5), -0.05, 2.78, -1.35, WHITE, 0, 0, 14)
+			k.ball(V(1, 0.92, 0.9), 0.85, 3.35, -1.2, GINGER)
+			k.ball(V(0.5, 0.34, 0.3), 0.85, 3.17, -1.6, WHITE)
+			k.ball(V(0.12, 0.09, 0.08), 0.85, 3.27, -1.75, rgb(225, 130, 125))
+			for _, sx in ipairs({ -1, 1 }) do
+				k.ball(V(0.3, 0.55, 0.2), 0.85 + 0.32 * sx, 3.82, -1.15, GINGER, 0, 0, -16 * sx)
+				k.ball(V(0.2, 0.2, 0.1), 0.85 + 0.22 * sx, 3.43, -1.6, rgb(215, 195, 90))
+				k.ball(V(0.08, 0.16, 0.05), 0.85 + 0.22 * sx, 3.43, -1.66, DARK)
+				k.ball(V(0.5, 0.02, 0.02), 0.85 + 0.42 * sx, 3.15, -1.65, WHITE, 0, 0, 6 * sx)
+			end
+			for i = -1, 1 do
+				k.ball(V(0.08, 0.24, 0.08), 0.85 + i * 0.15, 3.67, -1.48, STRIPE)
+			end
+			k.limb(V(0.2, 2.75, -1.35), V(-0.75, 2.75, -1.75), 0.34, GINGER)
+			k.ball(V(0.36, 0.34, 0.36), -0.85, 2.75, -1.8, WHITE)
+			k.limb(V(-0.7, 2.35, -1.2), V(-1.1, 2.95, -1.6), 0.36, GINGER)
+			k.ball(V(0.34, 0.4, 0.34), -1.13, 3.05, -1.63, WHITE)
+			k.limb(V(-0.6, 2.3, -1.2), V(-0.35, 1, -1.35), 0.3, GINGER)
+		end,
+	},
+	{
+		text = "Diva călare 🐴",
+		build = function(model, base, s, k)
+			k.box(V(10.5, 0.14, 2.6), 0, 0.06, -1.9, rgb(205, 200, 195))
+			k.box(V(10.5, 0.12, 4), 0, 0.05, 1.3, rgb(130, 190, 95))
+			for i = -2, 2 do
+				local tx, big = i * 2.2, 1 + (i % 2) * 0.2
+				k.box(V(0.4, 1.4, 0.4), tx, 0.7, 2.7, rgb(110, 75, 50))
+				for j = 0, 4 do
+					local w = (2.5 - j * 0.48) * big
+					k.ball(V(w, 1.7, w * 0.75), tx, 1.7 + j * 1.15 * big, 2.7, rgb(50 + j * 8, 110 + j * 9, 62))
+				end
+			end
+			local side = base * CFrame.Angles(0, math.rad(-90), 0)
+			local coat, mane = rgb(54, 43, 44), rgb(22, 18, 22)
+			local hk = horse(model, side, s, coat, mane, true)
+			hk.ball(V(2.2, 1.6, 2), 0, 3.75, 0.35, rgb(128, 106, 88))
+			hk.ball(V(1.5, 0.6, 1.6), 0, 4.45, 0.3, rgb(40, 34, 36))
+			hk.ball(V(1.0, 0.14, 0.9), 0, 5.62, -4, rgb(70, 50, 40))
+			for _, sx in ipairs({ -1, 1 }) do
+				hk.limb(V(0.4 * sx, 5.5, -4), V(0.25 * sx, 5.1, -0.85), 0.1, rgb(70, 50, 40))
+			end
+			girl(model, side * CFrame.new(0, 2.75 * s, 0.3 * s), s, {
+				hair = BROWN, top = rgb(56, 52, 66), pants = rgb(104, 116, 134), shoes = WHITE, pose = "ride",
+				turn = 60, helmet = rgb(160, 45, 70), hands = { V(0.25, 2.35, -1.1), V(-0.25, 2.35, -1.1) },
+			})
+		end,
+	},
+	{
+		text = "Diva la curs 📚",
+		build = function(model, base, s, k)
+			k.box(V(9, 6.6, 0.3), 0, 3.3, 2.2, rgb(232, 205, 155))
+			k.box(V(6.6, 3.2, 0.2), 0, 4.6, 1.95, WOOD)
+			local board = k.box(V(6.2, 2.8, 0.2), 0, 4.6, 1.85, rgb(45, 95, 75))
+			local chalk = gui(board, "DIVA = 10 ⭐", WHITE):FindFirstChildOfClass("TextLabel")
+			chalk.Position = UDim2.fromScale(0.5, 0.2)
+			chalk.Size = UDim2.fromScale(0.9, 0.3)
+			girl(model, base * CFrame.new(0, -0.5 * s, 0) * CFrame.Angles(0, math.rad(45), 0), s, {
+				hair = BROWN, top = BLACK, pants = BLACK, shoes = BLACK, pose = "sit", bun = true, turn = -45,
+				hands = { V(0.7, 2.45, -1.1), V(-0.5, 2.45, -1.2) },
+			})
+			k.box(V(7.5, 0.2, 1.9), 0, 1.75, -1.5, WOOD)
+			k.box(V(7.5, 1.6, 0.15), 0, 0.85, -0.75, rgb(180, 125, 70))
+			k.box(V(7.5, 0.25, 1.1), 0, 1.1, 0.5, rgb(180, 125, 70))
+			for _, sx in ipairs({ -1, 1 }) do
+				k.box(V(0.25, 1.7, 1.8), 3.5 * sx, 0.85, -1.5, rgb(165, 112, 62))
+			end
+			k.box(V(1.5, 0.08, 1.1), 1.9, 1.9, -1.7, WHITE, 0, 12, 0)
+			for i = -2, 2 do
+				k.box(V(1.2, 0.02, 0.03), 1.9, 1.95, -1.7 + i * 0.16, rgb(150, 180, 230), 0, 12, 0)
+			end
+			k.box(V(0.5, 0.08, 0.95), -2, 1.9, -1.6, BLACK, 0, -15, 0)
+			k.box(V(0.08, 0.08, 1), 0.8, 1.9, -1.9, PINK, 0, 50, 0)
+		end,
+	},
+	{
+		text = "Pupici 💋",
+		build = function(model, base, s, k)
+			k.box(V(9, 0.12, 6), 0, 0.05, 0, rgb(92, 94, 102))
+			k.box(V(9, 0.3, 0.45), 0, 0.14, 1.5, rgb(170, 165, 160))
+			k.box(V(9, 6, 0.3), 0, 3, 2.7, rgb(215, 208, 178))
+			k.box(V(0.4, 0.04, 1.8), -3.4, 0.13, -1.4, WHITE)
+			for _, sx in ipairs({ -1, 1 }) do
+				k.box(V(0.35, 0.04, 1), -3.4 + 0.3 * sx, 0.13, -2.3, WHITE, 0, 40 * sx, 0)
+			end
+			girl(model, base * CFrame.new(-0.9 * s, 0, 0.1 * s) * CFrame.Angles(0, math.rad(8), 0), s, {
+				hair = BROWN, top = HOTPINK, pants = BLACK, shoes = BLACK, puffer = true, kiss = true,
+				hands = { V(0.45, 2.35, -1.3), V(-0.65, 2.35, -1.3) },
+			})
+			girl(model, base * CFrame.new(1.2 * s, -0.1 * s, -0.1 * s) * CFrame.Angles(0, math.rad(-8), 0), s, {
+				hair = REDHAIR, top = rgb(215, 20, 115), zip = BLACK, pants = BLACK, shoes = BLACK, puffer = true, kiss = true,
+				hands = { V(1.7, 4.1, -1.2), V(-1, 1.8, -0.3) },
+			})
+			-- laptopul, cu ecranul spre privitor, și telefonul de selfie
+			k.box(V(1.6, 0.1, 1.1), -1, 2.45, -1.55, rgb(64, 66, 74))
+			local screen = k.box(V(1.6, 1.1, 0.08), -1, 3, -1.0, rgb(40, 40, 48))
+			gui(screen, "💖", WHITE)
+			k.box(V(0.45, 0.85, 0.08), 3.05, 4.3, -1.2, BLACK)
+			k.ball(V(0.4, 1.4, 0.4), 0.4, 1, -0.7, rgb(215, 30, 45))
+		end,
+	},
+	{
+		text = "Diva și calul alb 🐎",
+		build = function(model, base, s, k)
+			k.box(V(9, 0.12, 6), 0, 0.05, 0.4, rgb(196, 165, 115))
+			k.box(V(9, 7.4, 0.2), 0, 3.7, 3.4, rgb(236, 232, 226))
+			k.box(V(3.4, 1.2, 0.1), 1.5, 5.6, 3.25, rgb(210, 235, 255))
+			local side = base * CFrame.new(1.2 * s, 0, 1.9 * s) * CFrame.Angles(0, math.rad(90), 0)
+			horse(model, side, s, rgb(232, 230, 228), rgb(62, 60, 68), false)
+			k.box(V(9, 2.6, 0.25), 0, 1.3, 0.6, rgb(214, 158, 92))
+			k.box(V(9, 0.25, 0.4), 0, 2.7, 0.6, rgb(140, 125, 108))
+			for _, px in ipairs({ -4.4, 0.6, 4.4 }) do
+				k.box(V(0.3, 7.4, 0.4), px, 3.7, 0.6, rgb(150, 132, 110))
+			end
+			for i = 0, 5 do
+				k.box(V(0.1, 3.6, 0.1), 1.15 + i * 0.55, 4.6, 0.6, rgb(150, 132, 110))
+			end
+			k.box(V(9, 0.3, 0.4), 0, 6.5, 0.6, rgb(150, 132, 110))
+			for i = -1, 1 do
+				k.box(V(0.4, 0.4, 3.2), i * 3, 7.4, 2, rgb(125, 85, 55))
+			end
+			local plate = k.box(V(1.5, 1.2, 0.08), -2.5, 1.5, 0.4, BLACK)
+			gui(plate, "🐴💖", WHITE)
+			girl(model, base * CFrame.new(0.5 * s, 0, -0.5 * s), s, {
+				hair = BROWN, top = rgb(225, 25, 65), pants = rgb(125, 155, 190), shoes = WHITE, puffer = true,
+				hands = { V(1.1, 1.8, -0.2), V(-1.75, 4.1, 0.6) },
+			})
+			-- geanta neagră cu lanț
+			k.ball(V(0.5, 0.85, 0.75), 1.55, 2.1, -0.5, BLACK)
+			k.limb(V(1.5, 2.4, -0.7), V(0.95, 3.7, -0.75), 0.08, GOLD)
+		end,
+	},
+	{
+		text = "Absolventele 🎓",
+		build = function(model, base, s, k)
+			k.box(V(9.5, 6.8, 0.3), 0, 3.4, 2.2, rgb(224, 230, 236))
+			for i = -2, 2 do
+				k.ball(V(1, 1.2, 1), i * 1.8, 6.1 + (i % 2) * 0.4, 1.6, i % 2 == 0 and rgb(70, 110, 225) or WHITE)
+			end
+			for i, hair in ipairs({ BROWN, REDHAIR }) do
+				local sx = i == 1 and 1 or -1 -- șatena în stânga privitorului
+				girl(model, base * CFrame.new(1.5 * sx * s, -0.4 * s, 0.2 * s), s, {
+					hair = hair, top = BLACK, pants = BLACK, shoes = BLACK, pose = "sit", cap = true, stole = rgb(30, 180, 210),
+					hands = { V(0.4, 2.25, -1.3), V(-0.4, 2.25, -1.3) },
+				})
+				-- cutie roz cu fundiță auriu-deschis
+				k.box(V(1.5, 0.55, 1), 3 * sx, 2.05, -1.6, rgb(255, 195, 185))
+				bow(model, base * CFrame.new(3 * sx * s, 2.45 * s, -1.6 * s), 0.45 * s, GOLD)
+			end
+			k.box(V(8.5, 0.2, 2), 0, 1.65, -1.6, rgb(235, 205, 160))
+			for _, sx in ipairs({ -1, 1 }) do
+				k.box(V(0.25, 1.6, 1.7), 4 * sx, 0.8, -1.6, rgb(205, 170, 120))
+			end
+			-- garoafe albe și un telefon pe masă
+			for i = -1, 1 do
+				k.limb(V(i * 0.22, 1.8, -2.1), V(i * 0.45, 2.75, -2), 0.08, rgb(90, 165, 85))
+				k.ball(V(0.42, 0.36, 0.42), i * 0.47, 2.85, -2, i == 0 and rgb(255, 185, 205) or WHITE)
+			end
+			k.box(V(0.5, 0.08, 0.9), 1.5, 1.8, -2, BLACK, 0, 60, 0)
+		end,
+	},
+}
 
-orangeCat(Vector3.new(70, 1, -34), Vector3.new(30, 1, 0), 3.5)
-horse("CalNegru", Vector3.new(195, 1, 38), Vector3.new(150, 1, 0), 2.6, Color3.fromRGB(52, 42, 44), Color3.fromRGB(22, 18, 22), Color3.fromRGB(90, 75, 70), true)
-horse("CalAlb", Vector3.new(335, 1, -38), Vector3.new(290, 1, 0), 2.6, Color3.fromRGB(232, 230, 228), Color3.fromRGB(62, 60, 68), Color3.fromRGB(110, 100, 98), false)
+for i, scene in ipairs(SCENE) do
+	local s = 2.4
+	local px = TRASEU_START + (TRASEU_FINAL - TRASEU_START) * (i - 1) / (#SCENE - 1)
+	local side = i % 2 == 0 and 1 or -1
+	local top = 7 + math.max(0, px - 440) * 0.08 -- zona finală urcă
+	local model = Instance.new("Model")
+	model.Name = "Scena" .. i
+	model.Parent = root
+	local pos = V(px, top, side * 35)
+	local base = CFrame.lookAt(pos, V(px - 40, top, 0))
+	-- podium cu titlu
+	local height = top - 1
+	local podium = box(model, "Podium", V(11 * s, height, 7.6 * s), base * CFrame.new(0, -height / 2, 0.2 * s), PINK)
+	box(model, "Bordura", V(11.3 * s, 0.6, 7.9 * s), base * CFrame.new(0, -0.35, 0.2 * s), CREAM)
+	gui(podium, scene.text, WHITE)
+	scene.build(model, base, s, kit(model, base, s))
+end
 
 ---------------------------------------------------------------------------
 -- 🎂 Suflă în lumânări
