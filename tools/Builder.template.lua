@@ -1638,30 +1638,93 @@ end
 ---------------------------------------------------------------------------
 -- 🥤 Tool-ul Latte (în ServerStorage)
 ---------------------------------------------------------------------------
+-- Cum stă cana în mână (rotirea față de mână); reglată în Play ca să stea dreaptă
+local LATTE_GRIP = CFrame.new()
+
 local function buildLatte()
 	local tool = new("Tool", { Name = "Latte", CanBeDropped = false, ToolTip = "Latte de la 5 to go" }, ServerStorage)
+	tool.Grip = LATTE_GRIP
+	-- mânerul (invizibil) e chiar toarta: de ea ține mâna; cana stă în dreapta ei, verticală pe Y
 	local handle = new("Part", {
 		Name = "Handle",
-		Size = Vector3.new(0.8, 1.2, 0.8),
-		Color = WHITE,
-		Material = Enum.Material.SmoothPlastic,
+		Size = Vector3.new(0.3, 0.7, 0.3),
+		Transparency = 1,
 		CanCollide = false,
 		Massless = true,
 	}, tool)
-	new("SpecialMesh", { MeshType = Enum.MeshType.Cylinder }, handle)
 	sound(handle, "Sip", SOUNDS.Sip, 0.8)
 
-	local lid = new("Part", {
-		Name = "Capac",
-		Size = Vector3.new(0.85, 0.2, 0.85),
-		CFrame = handle.CFrame * CFrame.new(0, 0.7, 0),
-		Color = PINK,
-		Material = Enum.Material.SmoothPlastic,
-		CanCollide = false,
-		Massless = true,
-	}, tool)
-	new("SpecialMesh", { MeshType = Enum.MeshType.Cylinder }, lid)
-	new("WeldConstraint", { Part0 = handle, Part1 = lid }, handle)
+	local function piece(name, shape, size, offset, color, material, transparency)
+		local p = new("Part", {
+			Name = name,
+			Shape = shape,
+			Size = size,
+			CFrame = handle.CFrame * offset,
+			Color = color,
+			Material = material or Enum.Material.SmoothPlastic,
+			Transparency = transparency or 0,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			Massless = true,
+			CastShadow = false,
+		}, tool)
+		new("WeldConstraint", { Part0 = handle, Part1 = p }, p)
+		return p
+	end
+	local function disk(name, y0, y1, d, x, z, color, material, transparency)
+		return piece(
+			name,
+			Enum.PartType.Cylinder,
+			Vector3.new(y1 - y0, d, d),
+			CFrame.new(x, (y0 + y1) / 2, z) * UPRIGHT,
+			color,
+			material,
+			transparency
+		)
+	end
+
+	local B = 0.62 -- centrul cănii față de toartă
+	local glass = Color3.fromRGB(236, 246, 252)
+	-- paharul de sticlă, cu fundul gros
+	disk("Pahar", -0.6, 0.6, 1.0, B, 0, glass, Enum.Material.Glass, 0.6)
+	disk("Fund", -0.6, -0.48, 1.0, B, 0, glass, Enum.Material.Glass, 0.25)
+	-- straturile de latte: espresso, lapte, spumă
+	disk("Espresso", -0.48, -0.16, 0.88, B, 0, Color3.fromRGB(70, 40, 22))
+	disk("Amestec", -0.16, -0.08, 0.88, B, 0, Color3.fromRGB(140, 94, 58))
+	disk("Lapte", -0.08, 0.32, 0.88, B, 0, Color3.fromRGB(214, 180, 136))
+	disk("Spuma", 0.32, 0.52, 0.88, B, 0, Color3.fromRGB(250, 245, 234))
+	-- desenul de deasupra: cremă maronie cu o inimioară albă
+	disk("Crema", 0.52, 0.535, 0.78, B, 0, Color3.fromRGB(196, 140, 92))
+	local milk = Color3.fromRGB(255, 251, 244)
+	disk("InimaSt", 0.535, 0.55, 0.22, B + 0.06, -0.085, milk)
+	disk("InimaDr", 0.535, 0.55, 0.22, B + 0.06, 0.085, milk)
+	piece(
+		"InimaVarf",
+		Enum.PartType.Block,
+		Vector3.new(0.22, 0.015, 0.22),
+		CFrame.new(B - 0.06, 0.5425, 0) * CFrame.Angles(0, math.rad(45), 0),
+		milk
+	)
+	-- toarta, lipită de pahar
+	local ear = Color3.fromRGB(246, 196, 216)
+	piece("ToartaSus", Enum.PartType.Block, Vector3.new(0.34, 0.13, 0.16), CFrame.new(0.02, 0.3, 0), ear, Enum.Material.Glass, 0.15)
+	piece("ToartaJos", Enum.PartType.Block, Vector3.new(0.34, 0.13, 0.16), CFrame.new(0.02, -0.3, 0), ear, Enum.Material.Glass, 0.15)
+	piece("Toarta", Enum.PartType.Block, Vector3.new(0.13, 0.73, 0.16), CFrame.new(-0.1, 0, 0), ear, Enum.Material.Glass, 0.15)
+
+	-- aburi
+	local steam = new("Attachment", { Name = "Aburi", Position = Vector3.new(B, 0.7, 0) }, handle)
+	new("ParticleEmitter", {
+		Texture = "rbxasset://textures/particles/smoke_main.dds",
+		Rate = 5,
+		Lifetime = NumberRange.new(1, 1.6),
+		Speed = NumberRange.new(0.6, 1),
+		SpreadAngle = Vector2.new(10, 10),
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 0.9) }),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.75), NumberSequenceKeypoint.new(1, 1) }),
+		Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
+		LightEmission = 0.1,
+	}, steam)
 
 	addScript("Script", "LatteSip", SOURCES.LatteSip, tool)
 end
