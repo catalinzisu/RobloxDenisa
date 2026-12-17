@@ -699,6 +699,10 @@ end)
 RunService.RenderStepped:Connect(function()
 	local t = os.clock()
 	for model, f in floating do
+		local BOB_DISTANCE = 160
+		if (f.base.Position - workspace.CurrentCamera.CFrame.Position).Magnitude > BOB_DISTANCE then
+			continue
+		end
 		local y = math.sin(t * f.speed + f.phase) * f.amp
 		local sway = math.sin(t * f.speed * 0.7 + f.phase) * 0.05
 		model:PivotTo(f.base * CFrame.new(0, y, 0) * CFrame.Angles(sway, 0, sway * 0.6))

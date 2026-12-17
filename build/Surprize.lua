@@ -52,6 +52,7 @@ for _, item in ipairs({
 	{ SoundService, "MuzicaCasuta" },
 	{ StarterPlayerScripts, "MuzicaInCasuta" },
 	{ StarterPlayerScripts, "DorintaEfecte" },
+	{ StarterPlayerScripts, "Performanta" },
 	{ ServerScriptService, "Dorinta" },
 }) do
 	local previous = item[1]:FindFirstChild(item[2])
@@ -952,7 +953,7 @@ if workspace.StreamingEnabled then
 	warn("Debifează de mână: Explorer > Workspace > Properties > StreamingEnabled")
 end
 
--- ecran roz care ține până se încarcă modelele și pozele (maxim 15 secunde)
+-- ecran roz care ține până se încarcă modelele și pozele (maxim 12 secunde)
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local oldLoader = ReplicatedFirst:FindFirstChild("IncarcareSurprize")
 if oldLoader then
@@ -991,7 +992,12 @@ task.spawn(function()
 		for _, name in ipairs({ "DivaMap", "Surprize" }) do
 			local folder = workspace:FindFirstChild(name)
 			if folder then
-				table.insert(list, folder)
+				-- doar ce are de descărcat: modele, texturi, sunete
+				for _, item in ipairs(folder:GetDescendants()) do
+					if item:IsA("MeshPart") or item:IsA("SurfaceAppearance") or item:IsA("Sound") then
+						table.insert(list, item)
+					end
+				end
 			end
 		end
 		local song = game:GetService("SoundService"):FindFirstChild("MuzicaCasuta")
@@ -1003,7 +1009,7 @@ task.spawn(function()
 	done = true
 end)
 local start = os.clock()
-while not done and os.clock() - start < 15 do
+while not done and os.clock() - start < 12 do
 	task.wait(0.1)
 end
 gui:Destroy()
@@ -1070,6 +1076,107 @@ end
 ]]
 	switcher.Parent = StarterPlayerScripts
 end
+
+---------------------------------------------------------------------------
+-- 🚀 Optimizare pentru calculatoare slabe și telefoane
+---------------------------------------------------------------------------
+-- piesele mici, luminoase sau care se mișcă nu mai fac umbre
+local NO_SHADOW = { Bec = true, Stegulet = true, Sfoara = true, Balon = true, Luciu = true, Nod = true, Flacara = true, Lampa = true }
+local shadowsOff = 0
+for _, folder in ipairs({ map or root, root }) do
+	for _, part in ipairs(folder:GetDescendants()) do
+		if part:IsA("BasePart") and part.CastShadow then
+			local size = part.Size
+			if NO_SHADOW[part.Name] or part.Transparency >= 0.5 or math.max(size.X, size.Y, size.Z) < 4 then
+				part.CastShadow = false
+				shadowsOff = shadowsOff + 1
+			end
+		end
+	end
+end
+
+-- baloanele din spate sau de departe nu se mai mișcă degeaba
+local decor = StarterPlayerScripts:FindFirstChild("Decor")
+if decor and not string.find(decor.Source, "BOB_DISTANCE", 1, true) then
+	local loop = "for model, f in floating do\n"
+	local from, to = string.find(decor.Source, loop, 1, true)
+	if from then
+		decor.Source = string.sub(decor.Source, 1, to)
+			.. "\t\tlocal BOB_DISTANCE = 160\n"
+			.. "\t\tif (f.base.Position - workspace.CurrentCamera.CFrame.Position).Magnitude > BOB_DISTANCE then\n"
+			.. "\t\t\tcontinue\n\t\tend\n"
+			.. string.sub(decor.Source, to + 1)
+	else
+		warn("Nu am putut optimiza baloanele (scriptul Decor e diferit).")
+	end
+end
+
+-- dacă jocul merge greu pe un dispozitiv, scoate treptat din decor, doar acolo
+local perf = Instance.new("LocalScript")
+perf.Name = "Performanta"
+perf.Source = [[
+local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+
+local candy = workspace:WaitForChild("Surprize"):WaitForChild("TaramDulciuri")
+
+local function hide(name)
+	for _, item in ipairs(candy:GetChildren()) do
+		if item.Name == name then
+			item.Parent = nil
+		end
+	end
+end
+local function disable(className)
+	for _, effect in ipairs(Lighting:GetChildren()) do
+		if effect:IsA(className) then
+			effect.Enabled = false
+		end
+	end
+end
+local steps = {
+	function()
+		hide("Sclipici")
+		disable("SunRaysEffect")
+		hide("DecorMic")
+	end,
+	function()
+		disable("BloomEffect")
+		hide("DecorMare")
+	end,
+	function()
+		Lighting.GlobalShadows = false
+	end,
+}
+
+local function fps(seconds)
+	local frames, start = 0, os.clock()
+	while os.clock() - start < seconds do
+		RunService.RenderStepped:Wait()
+		frames = frames + 1
+	end
+	return frames / (os.clock() - start)
+end
+
+task.wait(15) -- după încărcare
+local step, slow = 1, 0
+while step <= #steps do
+	if fps(3) < 30 then
+		slow = slow + 1
+	else
+		slow = 0
+	end
+	if slow >= 2 then
+		steps[step]()
+		step = step + 1
+		slow = 0
+		task.wait(2)
+	end
+	task.wait(1)
+end
+]]
+perf.Parent = StarterPlayerScripts
+print("🚀 Umbre inutile oprite: " .. shadowsOff)
 
 ChangeHistoryService:SetWaypoint("Surprize DIVA")
 print("🎀 Gata! Scene puse: " .. #SCENE .. ", decoruri: " .. decorCount .. ". Apasă F5 ca să testezi, apoi Ctrl+S.")
