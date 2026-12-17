@@ -8,6 +8,8 @@ SCRIPTS = {
     "AnimatieDiva": "src/StarterPlayerScripts/AnimatieDiva.client.lua",
     "TejgheaPrompt": "src/Workspace/TejgheaPrompt.server.lua",
     "LatteSip": "src/ServerStorage/LatteSip.server.lua",
+    "Cadouri": "src/ServerScriptService/Cadouri.server.lua",
+    "Decor": "src/StarterPlayerScripts/Decor.client.lua",
 }
 
 

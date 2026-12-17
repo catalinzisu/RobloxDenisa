@@ -29,7 +29,12 @@ local SOUNDS = {
 	Squish = "105700379238132", -- Squish a Dumpling (gogoșelele)
 	Fanfare = "9117240781", -- Party Horn 7 (camera surpriză)
 	Sip = "9113861348", -- Comic Slurp 1 (latte)
-	Music = "",
+	Ding = "4612374495", -- clinchet la checkpoint
+	Boing = "131916027000817", -- jeleurile pe care sari
+	Gift = "9117241274", -- Party Horn 12 (cadourile)
+	-- Melodie licențiată din Creator Store (dance-pop, voce feminină).
+	-- Zara Larsson nu există în Creator Store; vezi README pentru alte variante.
+	Music = "120317635822527", -- Happy Birthday Soulful Dance Pop (Female)
 }
 
 -- Dacă textul de pe taste apare culcat/întors, schimbă în 90, 180 sau -90.
@@ -136,6 +141,17 @@ local function new(className, props, parent)
 	return inst
 end
 
+-- materialele noi pot lipsi în versiuni vechi de Studio
+local function optionalMaterial(name, fallback)
+	local ok, value = pcall(function()
+		return Enum.Material[name]
+	end)
+	return ok and value or fallback
+end
+local PLASTER = optionalMaterial("Plaster", Enum.Material.SmoothPlastic)
+local ROOF_TILES = optionalMaterial("ClayRoofTiles", Enum.Material.Slate)
+local CARPET = optionalMaterial("Carpet", Enum.Material.Fabric)
+
 -- o Part ancorată, nerotită, cu fața de sus la înălțimea `top`
 -- (Front = -Z, Back = +Z, Left = -X, Right = +X)
 local function block(parent, name, size, x, top, z, color, extra)
@@ -212,7 +228,7 @@ local function decal(part, face, id)
 end
 
 -- elipsoid moale (Part + SpecialMesh Sphere), pentru plușuri și perne
-local function blob(parent, name, size, cf, color)
+local function blob(parent, name, size, cf, color, mat)
 	local part = new("Part", {
 		Name = name,
 		Size = size,
@@ -222,7 +238,7 @@ local function blob(parent, name, size, cf, color)
 		CanQuery = false,
 		CanTouch = false,
 		Color = color,
-		Material = Enum.Material.Fabric,
+		Material = mat or Enum.Material.Fabric,
 	}, parent)
 	new("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, part)
 	return part
@@ -316,7 +332,9 @@ local function cleanup()
 		{ workspace, "FinishPad" },
 		{ ServerScriptService, "TasteSiGogosele" },
 		{ ServerScriptService, "Checkpoints" },
+		{ ServerScriptService, "Cadouri" },
 		{ StarterPlayer.StarterPlayerScripts, "AnimatieDiva" },
+		{ StarterPlayer.StarterPlayerScripts, "Decor" },
 		{ ServerStorage, "Latte" },
 		{ SoundService, "Muzica" },
 		-- din template-ul Baseplate
@@ -347,29 +365,30 @@ end
 local function buildLighting()
 	Lighting.Ambient = Color3.fromRGB(255, 200, 225)
 	Lighting.OutdoorAmbient = Color3.fromRGB(255, 190, 220)
-	Lighting.Brightness = 3
+	Lighting.Brightness = 2
+	Lighting.ExposureCompensation = -0.25 -- puțin mai puțin luminos
 	Lighting.ColorShift_Top = Color3.fromRGB(255, 205, 160) -- lumină caldă de vară
 	new("Atmosphere", {
 		Name = "DivaAtmosphere",
 		Color = Color3.fromRGB(255, 182, 213),
 		Decay = Color3.fromRGB(255, 140, 190),
-		Density = 0.3,
-		Glare = 0.5, -- strălucire mare în jurul soarelui
-		Haze = 1.2,
+		Density = 0.28,
+		Glare = 0.2,
+		Haze = 0.8,
 	}, Lighting)
 	new("ColorCorrectionEffect", {
 		Name = "DivaColor",
 		TintColor = Color3.fromRGB(255, 236, 232),
-		Saturation = 0.15,
-		Brightness = 0.03,
+		Saturation = 0.12,
+		Contrast = 0.05,
 	}, Lighting)
-	new("BloomEffect", { Name = "DivaBloom", Intensity = 0.6, Size = 30 }, Lighting)
+	new("BloomEffect", { Name = "DivaBloom", Intensity = 0.35, Size = 24, Threshold = 1.6 }, Lighting)
 
-	-- ☀️ soare MARE, cald, chiar în fața traseului
+	-- ☀️ soare mare și cald, dar blând, chiar în fața traseului
 	local sky = Lighting:FindFirstChildOfClass("Sky") or new("Sky", { Name = "Sky" }, Lighting)
 	sky.CelestialBodiesShown = true
-	sky.SunAngularSize = 40
-	new("SunRaysEffect", { Name = "DivaSunRays", Intensity = 0.12, Spread = 0.8 }, Lighting)
+	sky.SunAngularSize = 24
+	new("SunRaysEffect", { Name = "DivaSunRays", Intensity = 0.05, Spread = 0.6 }, Lighting)
 
 	-- alege ora la care soarele e jos-mediu pe cer și în direcția traseului (+X)
 	local bestTime, bestScore = 15, -math.huge
@@ -388,7 +407,7 @@ local function buildLighting()
 	end
 	Lighting.ClockTime = bestTime
 
-	sound(SoundService, "Muzica", SOUNDS.Music, 0.3, { Looped = true, Playing = SOUNDS.Music ~= "" })
+	sound(SoundService, "Muzica", SOUNDS.Music, 0.25, { Looped = true, Playing = SOUNDS.Music ~= "" })
 	Players.RespawnTime = 2
 end
 
@@ -576,6 +595,13 @@ local function snackKey(parent, snack, x, top, z)
 	end
 	k.Transparency = 1
 	CollectionService:AddTag(k, "PressKey")
+	local crumbColors = {
+		Pillow = snack.crust,
+		Chip = CHIP,
+		Bueno = Color3.fromRGB(238, 222, 196),
+		Biscuit = BISCUIT,
+	}
+	k:SetAttribute("Crumbs", crumbColors[snack.kind])
 	for i, s in snack.sounds do
 		local snd = sound(k, "Sunet" .. i, s.id, s.volume)
 		if s.clip then
@@ -592,12 +618,135 @@ end
 local BASE = 10 -- înălțimea traseului
 local map, checkpoints
 
+local CONFETTI_COLORS = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, PINK),
+	ColorSequenceKeypoint.new(0.35, LILAC),
+	ColorSequenceKeypoint.new(0.7, GOLD),
+	ColorSequenceKeypoint.new(1, WHITE),
+})
+
+-- confetti care se aruncă o dată (Emit) din script
+local function confettiBurst(parent)
+	return new("ParticleEmitter", {
+		Name = "Confetti",
+		Enabled = false,
+		Color = CONFETTI_COLORS,
+		Lifetime = NumberRange.new(1.5, 2.6),
+		Speed = NumberRange.new(18, 30),
+		SpreadAngle = Vector2.new(40, 40),
+		Size = NumberSequence.new(0.35),
+		Acceleration = Vector3.new(0, -30, 0),
+		Drag = 1.2,
+		Rotation = NumberRange.new(0, 360),
+		RotSpeed = NumberRange.new(150, 300),
+		EmissionDirection = Enum.NormalId.Top,
+	}, parent)
+end
+
+-- 🍮 jeleu pe care sari (îl animă scriptul Decor)
+local function jelly(parent, x, top, z, size)
+	local part = block(parent, "Jeleu", size, x, top, z, Color3.fromRGB(255, 110, 185), {
+		Material = Enum.Material.Glass,
+		Transparency = 0.2,
+		Reflectance = 0.15,
+	})
+	new("SpecialMesh", { MeshType = Enum.MeshType.Brick }, part)
+	CollectionService:AddTag(part, "Bouncy")
+	sound(part, "Boing", SOUNDS.Boing, 0.8)
+	return part
+end
+
+-- 🎈 balon care plutește (Model cu tag-ul Bobbing)
+local function balloon(parent, pos, color, size, stringLen)
+	local model = new("Model", { Name = "Balon" }, parent)
+	local function piece(name, psize, cf, pcolor, sphere, extra)
+		local p = new("Part", {
+			Name = name,
+			Size = psize,
+			CFrame = cf,
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			Color = pcolor,
+			Material = Enum.Material.SmoothPlastic,
+		}, model)
+		if sphere then
+			new("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, p)
+		end
+		if extra then
+			for k, v in extra do
+				p[k] = v
+			end
+		end
+		return p
+	end
+	local ball = piece("Balon", Vector3.new(size, size * 1.15, size), CFrame.new(pos), color, true, { Reflectance = 0.12 })
+	piece(
+		"Luciu",
+		Vector3.new(size * 0.22, size * 0.3, size * 0.22),
+		CFrame.new(pos + Vector3.new(-size * 0.36, size * 0.2, -size * 0.12)),
+		WHITE,
+		true,
+		{ Transparency = 0.35 }
+	)
+	piece("Nod", Vector3.new(size * 0.18, size * 0.14, size * 0.18), CFrame.new(pos - Vector3.new(0, size * 0.6, 0)), color, true)
+	piece(
+		"Sfoara",
+		Vector3.new(0.12, stringLen, 0.12),
+		CFrame.new(pos - Vector3.new(0, size * 0.62 + stringLen / 2, 0)),
+		WHITE,
+		false
+	)
+	model.PrimaryPart = ball
+	model:SetAttribute("Bob", math.min(2, size * 0.15))
+	CollectionService:AddTag(model, "Bobbing")
+	return model
+end
+
+-- 🎁 cutie de cadou; dacă `interactive`, se deschide când o atingi
+local function giftBox(parent, x, bottom, z, size, boxColor, ribbonColor, interactive)
+	local model = new("Model", { Name = "Cadou" }, parent)
+	local top = bottom + size.Y
+	local box = block(model, "Cutie", size, x, top, z, boxColor)
+	local rw = math.min(size.X, size.Z) * 0.16
+	block(model, "Panglica", Vector3.new(size.X + 0.12, size.Y, rw), x, top, z, ribbonColor)
+	block(model, "Panglica", Vector3.new(rw, size.Y, size.Z + 0.12), x, top, z, ribbonColor)
+	local lidH = size.Y * 0.2
+	local lid = block(model, "Capac", Vector3.new(size.X * 1.08, lidH, size.Z * 1.08), x, top + lidH * 0.6, z, boxColor)
+	local o = CFrame.new(lid.Position)
+	deco(lid, o, "PanglicaCapac", Vector3.new(size.X * 1.1, lidH + 0.06, rw), CFrame.new(), ribbonColor)
+	deco(lid, o, "PanglicaCapac", Vector3.new(rw, lidH + 0.06, size.Z * 1.1), CFrame.new(), ribbonColor)
+	local b = math.min(size.X, size.Z) * 0.32
+	deco(lid, o, "Fundita", Vector3.new(b * 0.5, b * 0.5, b * 0.5), CFrame.new(0, lidH / 2 + b * 0.2, 0), ribbonColor, nil, "sphere")
+	for _, sx in { -1, 1 } do
+		deco(
+			lid,
+			o,
+			"Fundita",
+			Vector3.new(b, b * 0.6, b * 0.45),
+			CFrame.new(sx * b * 0.5, lidH / 2 + b * 0.35, 0) * CFrame.Angles(0, 0, math.rad(-25 * sx)),
+			ribbonColor,
+			nil,
+			"sphere"
+		)
+	end
+	if interactive then
+		CollectionService:AddTag(box, "Gift")
+		confettiBurst(box)
+		sound(box, "Trompeta", SOUNDS.Gift, 0.9)
+	end
+	return model
+end
+
 local function checkpoint(n, x, top)
 	local cp = block(checkpoints, tostring(n), Vector3.new(12, 1, 12), x, top, 0, GOLD, {
 		Material = Enum.Material.Neon,
 	})
 	cp.CFrame = CFrame.lookAt(cp.Position, cp.Position + FORWARD) -- reapari cu fața spre traseu
 	surfaceText(cp, Enum.NormalId.Top, "⭐ " .. n, WHITE)
+	confettiBurst(cp)
+	sound(cp, "Ding", SOUNDS.Ding, 0.8)
 	return cp
 end
 
@@ -633,6 +782,7 @@ local function buildCourse()
 	}, map)
 	plush(map, "Pisicuta", Vector3.new(5, BASE, -5.5), Vector3.new(0, BASE, 0), 0.9)
 	plush(map, "Iepuras", Vector3.new(5, BASE, 5.5), Vector3.new(0, BASE, 0), 0.9)
+	jelly(map, -4.5, BASE + 1.5, -4.5, Vector3.new(4.5, 1.5, 4.5))
 
 	-- ZONA 1: tastatura de snacks
 	local zone1 = new("Folder", { Name = "Zona1_Snacks" }, map)
@@ -695,45 +845,252 @@ local function buildCourse()
 	local finalTop = top + 1
 	checkpoint(3, x, finalTop)
 
-	-- glazura roz de dedesubt
-	local courseEnd = x + 80
-	local glaze = new("Part", {
-		Name = "Glazura",
-		Size = Vector3.new(courseEnd + 200, 2, 220),
-		CFrame = CFrame.new(courseEnd / 2, 0, 0),
-		Anchored = true,
-		Color = PINK,
-		Material = Enum.Material.Glass,
-		Transparency = 0.15,
-	}, map)
-	CollectionService:AddTag(glaze, "Kill")
-
 	return x + 6, finalTop
 end
 
 ---------------------------------------------------------------------------
--- 🎂 Camera surpriză + ☕ colțul 5 to go
+-- 🐆 Covor cu model de leopard
+---------------------------------------------------------------------------
+local function leopardRug(parent, x0, y, z0, sizeX, sizeZ)
+	local rug = new("Model", { Name = "CovorLeopard" }, parent)
+	local top = y + 0.15
+	local flat = { Material = CARPET, CanCollide = false, CanQuery = false, CanTouch = false }
+	block(rug, "Covor", Vector3.new(sizeX, 0.15, sizeZ), x0, top, z0, Color3.fromRGB(222, 168, 92), flat)
+	-- tiv închis la culoare
+	local EDGE = Color3.fromRGB(70, 45, 30)
+	block(rug, "Tiv", Vector3.new(sizeX, 0.17, 0.5), x0, top + 0.02, z0 - sizeZ / 2 + 0.25, EDGE, flat)
+	block(rug, "Tiv", Vector3.new(sizeX, 0.17, 0.5), x0, top + 0.02, z0 + sizeZ / 2 - 0.25, EDGE, flat)
+	block(rug, "Tiv", Vector3.new(0.5, 0.17, sizeZ), x0 - sizeX / 2 + 0.25, top + 0.02, z0, EDGE, flat)
+	block(rug, "Tiv", Vector3.new(0.5, 0.17, sizeZ), x0 + sizeX / 2 - 0.25, top + 0.02, z0, EDGE, flat)
+
+	local DARK = Color3.fromRGB(38, 26, 18)
+	local MID = Color3.fromRGB(188, 125, 60)
+	local rng = Random.new(42)
+	local function spot(name, size, px, pz, yaw, color, h)
+		local p = new("Part", {
+			Name = name,
+			Size = size,
+			CFrame = CFrame.new(px, top + h, pz) * CFrame.Angles(0, yaw, 0),
+			Anchored = true,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+			Color = color,
+			Material = CARPET,
+		}, rug)
+		new("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, p)
+	end
+	local step = 2.3
+	for gx = -sizeX / 2 + 1.4, sizeX / 2 - 1.4, step do
+		for gz = -sizeZ / 2 + 1.4, sizeZ / 2 - 1.4, step do
+			local px = x0 + gx + rng:NextNumber(-0.45, 0.45)
+			local pz = z0 + gz + rng:NextNumber(-0.45, 0.45)
+			if rng:NextNumber() < 0.78 then
+				-- rozetă: centru mai închis + pete în cerc, cu goluri
+				local r = rng:NextNumber(0.6, 0.8)
+				spot("Rozeta", Vector3.new(r * 1.7, 0.04, r * 1.5), px, pz, rng:NextNumber(0, math.pi), MID, 0.01)
+				local count = rng:NextInteger(3, 5)
+				local a0 = rng:NextNumber(0, math.pi * 2)
+				for k = 1, count do
+					local a = a0 + k / count * math.pi * 2 + rng:NextNumber(-0.25, 0.25)
+					local len = rng:NextNumber(0.55, 0.85)
+					spot(
+						"Pata",
+						Vector3.new(len, 0.05, 0.32),
+						px + math.cos(a) * r,
+						pz + math.sin(a) * r,
+						-(a + math.pi / 2),
+						DARK,
+						0.02
+					)
+				end
+			else
+				spot(
+					"Pata",
+					Vector3.new(rng:NextNumber(0.45, 0.7), 0.05, rng:NextNumber(0.35, 0.55)),
+					px,
+					pz,
+					rng:NextNumber(0, math.pi),
+					DARK,
+					0.02
+				)
+			end
+		end
+	end
+	return rug
+end
+
+---------------------------------------------------------------------------
+-- 🏠 Căsuța surpriză (stil căsuță de poveste) + ☕ colțul 5 to go
 ---------------------------------------------------------------------------
 local function buildRoom(startX, floorTop)
 	local room = new("Folder", { Name = "CameraSurpriza" }, map)
-	local W = 64 -- latura camerei
+	local W = 64 -- latura casei
 	local cx = startX + 2 + W / 2
 	local y = floorTop
-	local wallH = 18
-
-	block(room, "Podea", Vector3.new(W, 1, W), cx, y, 0, PASTEL)
-
-	local function wall(name, size, x, z)
-		block(room, name, size, x, y + size.Y, z, PINK)
-	end
+	local wallH = 20
 	local half = W / 2
+	local WALL = Color3.fromRGB(255, 208, 226)
+	local ROOF = Color3.fromRGB(226, 88, 152)
+	local plaster = { Material = PLASTER }
+
+	block(room, "Podea", Vector3.new(W, 1, W), cx, y, 0, Color3.fromRGB(250, 214, 222), {
+		Material = Enum.Material.WoodPlanks,
+	})
+
+	-- pereți
+	local function wall(name, size, x, z)
+		block(room, name, size, x, y + size.Y, z, WALL, plaster)
+	end
 	wall("PereteSpate", Vector3.new(1, wallH, W), cx + half, 0)
 	wall("PereteStanga", Vector3.new(W, wallH, 1), cx, -half)
 	wall("PereteDreapta", Vector3.new(W, wallH, 1), cx, half)
-	local door = 14
+	local door, doorH = 14, 13
 	local seg = (W - door) / 2
 	wall("PereteFata1", Vector3.new(1, wallH, seg), cx - half, -half + seg / 2)
 	wall("PereteFata2", Vector3.new(1, wallH, seg), cx - half, half - seg / 2)
+	block(room, "DeasupraUsii", Vector3.new(1, wallH - doorH, door), cx - half, y + wallH, 0, WALL, plaster)
+
+	-- brâu roz jos, stâlpi albi la colțuri, cornișă albă sus
+	block(room, "Brau", Vector3.new(1.6, 3.5, W), cx + half, y + 3.5, 0, PINK)
+	block(room, "Brau", Vector3.new(W, 3.5, 1.6), cx, y + 3.5, -half, PINK)
+	block(room, "Brau", Vector3.new(W, 3.5, 1.6), cx, y + 3.5, half, PINK)
+	for _, sz in { -1, 1 } do
+		block(room, "Brau", Vector3.new(1.6, 3.5, seg), cx - half, y + 3.5, sz * (half - seg / 2), PINK)
+	end
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			block(room, "Stalp", Vector3.new(2.2, wallH, 2.2), cx + sx * half, y + wallH, sz * half, WHITE)
+		end
+		block(room, "Cornisa", Vector3.new(2.2, 1.4, W + 2.4), cx + sx * half, y + wallH, 0, WHITE)
+		block(room, "Cornisa", Vector3.new(W + 2.4, 1.4, 2.2), cx, y + wallH, sx * half, WHITE)
+	end
+
+	-- ușa: toc alb, copertină în dungi, două felinare
+	for _, sz in { -1, 1 } do
+		block(room, "TocUsa", Vector3.new(1.8, doorH, 1.4), cx - half, y + doorH, sz * (door / 2 + 0.7), WHITE)
+		local lantern = block(room, "Felinar", Vector3.new(1.2, 1.8, 1.2), cx - half - 1, y + 11, sz * (door / 2 + 2.8), WHITE)
+		local glow = block(room, "Lumina", Vector3.new(0.8, 1.2, 0.8), cx - half - 1, y + 10.7, sz * (door / 2 + 2.8), GOLD, {
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+		})
+		new("PointLight", { Range = 12, Brightness = 1, Color = Color3.fromRGB(255, 210, 150) }, glow)
+		lantern.Transparency = 0.6
+	end
+	block(room, "TocUsaSus", Vector3.new(1.8, 1.4, door + 2.8), cx - half, y + doorH + 1.4, 0, WHITE)
+	local stripes = 6
+	local sw = (door + 2) / stripes
+	for i = 0, stripes - 1 do
+		new("WedgePart", {
+			Name = "Copertina",
+			Size = Vector3.new(sw, 2.6, 4.5),
+			CFrame = CFrame.new(cx - half - 0.5 - 2.25, y + doorH + 3.2, -door / 2 - 1 + (i + 0.5) * sw)
+				* CFrame.Angles(0, math.rad(90), 0),
+			Anchored = true,
+			Color = i % 2 == 0 and PINK or WHITE,
+			Material = Enum.Material.Fabric,
+		}, room)
+	end
+
+	-- ferestre cu obloane și jardiniere cu flori
+	local GLASS = Color3.fromRGB(190, 228, 255)
+	local function window(wx, side)
+		local wy = y + 7.5 -- marginea de jos a geamului
+		for _, outside in { true, false } do
+			local zf = side * (outside and (half + 0.5) or (half - 0.5))
+			local out = outside and side or -side -- direcția spre care privește fața
+			block(room, "Geam", Vector3.new(6, 7, 0.2), wx, wy + 7, zf + out * 0.1, GLASS, {
+				Material = Enum.Material.Glass,
+				Reflectance = 0.25,
+			})
+			local zr = zf + out * 0.25
+			block(room, "Rama", Vector3.new(7.2, 0.6, 0.5), wx, wy + 7.6, zr, WHITE)
+			block(room, "Rama", Vector3.new(7.2, 0.6, 0.5), wx, wy + 0.6, zr, WHITE)
+			block(room, "Rama", Vector3.new(0.6, 7.6, 0.5), wx - 3.3, wy + 7.6, zr, WHITE)
+			block(room, "Rama", Vector3.new(0.6, 7.6, 0.5), wx + 3.3, wy + 7.6, zr, WHITE)
+			block(room, "Rama", Vector3.new(0.3, 7, 0.4), wx, wy + 7, zr, WHITE)
+			block(room, "Rama", Vector3.new(6, 0.3, 0.4), wx, wy + 3.65, zr, WHITE)
+			if outside then
+				for _, sx in { -1, 1 } do
+					block(room, "Oblon", Vector3.new(2.6, 7.4, 0.3), wx + sx * 5, wy + 7.4, zf + out * 0.2, LILAC)
+				end
+				local boxZ = zf + out * 0.9
+				block(room, "Jardiniera", Vector3.new(7, 1.2, 1.4), wx, wy - 0.1, boxZ, PINK)
+				for i = -2, 2 do
+					local flowerColor = ({ WHITE, GOLD, LILAC, PINK, WHITE })[i + 3]
+					local f = new("Part", {
+						Name = "Floare",
+						Shape = Enum.PartType.Ball,
+						Size = Vector3.new(0.9, 0.9, 0.9),
+						CFrame = CFrame.new(wx + i * 1.3, wy + 0.35, boxZ),
+						Anchored = true,
+						CanCollide = false,
+						Color = flowerColor,
+						Material = Enum.Material.SmoothPlastic,
+					}, room)
+					f.Name = "Floare"
+				end
+			end
+		end
+	end
+	for _, wx in { -22, 4, 20 } do
+		window(cx + wx, -1)
+	end
+	for _, wx in { -18, 0, 18 } do
+		window(cx + wx, 1)
+	end
+
+	-- tavan + acoperiș în două ape, cu țigle
+	block(room, "Tavan", Vector3.new(W, 0.5, W), cx, y + wallH, 0, CREAM)
+	local roofH, over = 14, 3
+	for _, sz in { -1, 1 } do
+		local depth = half + over
+		new("WedgePart", {
+			Name = "Acoperis",
+			Size = Vector3.new(W + over * 2, roofH, depth),
+			CFrame = CFrame.new(cx, y + wallH + roofH / 2, sz * depth / 2)
+				* (sz > 0 and CFrame.Angles(0, math.pi, 0) or CFrame.identity),
+			Anchored = true,
+			Color = ROOF,
+			Material = ROOF_TILES,
+		}, room)
+	end
+	block(room, "Coama", Vector3.new(W + over * 2 + 0.4, 1, 1.4), cx, y + wallH + roofH + 0.5, 0, WHITE)
+	-- horn
+	block(room, "Horn", Vector3.new(4, 9, 4), cx + 12, y + wallH + 14.5, 10, Color3.fromRGB(236, 140, 165), {
+		Material = Enum.Material.Brick,
+	})
+	block(room, "HornCapac", Vector3.new(5, 1, 5), cx + 12, y + wallH + 15.5, 10, WHITE)
+	-- firma și fereastra rotundă de pe fronton
+	local sign = block(room, "Firma", Vector3.new(0.4, 4.5, 18), cx - half - over - 0.3, y + wallH + 6, 0, WHITE)
+	surfaceText(sign, Enum.NormalId.Left, "🎀 DIVA 🎀", PINK)
+	new("Part", {
+		Name = "FereastraRotunda",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.4, 3.6, 3.6),
+		CFrame = CFrame.new(cx - half - over - 0.3, y + wallH + 9.5, 0),
+		Anchored = true,
+		Color = GLASS,
+		Material = Enum.Material.Glass,
+		Reflectance = 0.25,
+	}, room)
+
+	-- lămpi în tavan (acoperișul ține soarele afară)
+	for _, p in { { -14, -12 }, { 14, -12 }, { -14, 12 }, { 14, 12 } } do
+		local lx, lz = cx + p[1], p[2]
+		block(room, "FirLampa", Vector3.new(0.15, 4, 0.15), lx, y + wallH - 0.5, lz, WHITE, { CanCollide = false })
+		local bulb = new("Part", {
+			Name = "Lampa",
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(2, 2, 2),
+			CFrame = CFrame.new(lx, y + wallH - 5.5, lz),
+			Anchored = true,
+			CanCollide = false,
+			Color = Color3.fromRGB(255, 240, 220),
+			Material = Enum.Material.Neon,
+		}, room)
+		new("PointLight", { Range = 26, Brightness = 1.1, Color = Color3.fromRGB(255, 225, 200) }, bulb)
+	end
 
 	-- FinishPad (Script 3 îl caută exact cu numele ăsta, direct în Workspace)
 	local pad = block(workspace, "FinishPad", Vector3.new(12, 0.4, 12), cx - half + 8, y + 0.4, 0, PINK, {
@@ -744,7 +1101,7 @@ local function buildRoom(startX, floorTop)
 	sound(pad, "Fanfare", SOUNDS.Fanfare, 1)
 
 	-- banner pe peretele din spate
-	local banner = block(room, "Banner", Vector3.new(0.4, 6, 40), cx + half - 0.8, y + wallH - 2, 0, CREAM)
+	local banner = block(room, "Banner", Vector3.new(0.4, 6, 40), cx + half - 0.8, y + wallH - 3, 0, CREAM)
 	surfaceText(banner, Enum.NormalId.Left, "🎀 HAPPY BIRTHDAY DIVA 🎀", PINK)
 
 	-- tortul
@@ -769,48 +1126,40 @@ local function buildRoom(startX, floorTop)
 		new("PointLight", { Color = Color3.fromRGB(255, 190, 120), Range = 8, Brightness = 1 }, flame)
 	end
 
-	-- baloane
-	local balloonColors = { PINK, LILAC, CREAM, PASTEL }
-	local spots = {
-		{ -24, -24 },
-		{ 24, -24 },
-		{ -10, 26 },
-		{ 26, 0 },
-		{ 12, -26 },
-		{ -26, -12 },
-		{ -26, 12 },
-	}
+	-- baloane care plutesc
+	local balloonColors = { PINK, LILAC, CREAM, PASTEL, GOLD }
+	local spots = { { -24, -24 }, { 24, -24 }, { -10, 26 }, { 26, 0 }, { 12, -26 }, { -26, -12 }, { -26, 12 } }
 	for i, spot in spots do
-		local bx, bz = cx + spot[1], spot[2]
-		local h = 9 + (i % 3) * 2
-		new("Part", {
-			Name = "Balon",
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(3.5, 3.5, 3.5),
-			CFrame = CFrame.new(bx, y + h, bz),
-			Anchored = true,
-			CanCollide = false,
-			Color = balloonColors[(i - 1) % #balloonColors + 1],
-			Material = Enum.Material.SmoothPlastic,
-			Reflectance = 0.1,
-		}, room)
-		block(room, "Sfoara", Vector3.new(0.1, h - 1.75, 0.1), bx, y + h - 1.75, bz, WHITE, { CanCollide = false })
+		local h = 9 + (i % 3) * 1.5
+		balloon(room, Vector3.new(cx + spot[1], y + h, spot[2]), balloonColors[(i - 1) % #balloonColors + 1], 3.5, h - 2.2)
 	end
 
+	-- cadouri care se deschid + un jeleu
+	giftBox(room, cx + 14, y + 0.5, -16, Vector3.new(4, 3.5, 4), LILAC, PINK, true)
+	giftBox(room, cx + 19, y + 0.5, -10, Vector3.new(3, 3, 3), PINK, WHITE, true)
+	giftBox(room, cx + 20, y + 0.5, -18, Vector3.new(3.5, 2.5, 3.5), CREAM, GOLD, true)
+	jelly(room, cx - 12, y + 2, 12, Vector3.new(6, 1.5, 6))
+
 	------------------------------------------------------------------
-	-- 🛋️ Colțul cu canapea și plușuri (peretele din stânga)
+	-- 🛋️ Colțul cu canapea, covor de leopard și plușuri
 	------------------------------------------------------------------
 	local cozy = new("Folder", { Name = "ColtCanapea" }, room)
 	local fabric = { Material = Enum.Material.Fabric }
 	local sofaX, sofaZ = cx - 10, -half + 4
 	local facing = Vector3.new(0, 0, 1) -- canapeaua privește spre mijlocul camerei
 
-	cylinder(cozy, "Covor", 0.1, 12, sofaX, y, sofaZ + 7, LILAC, { Material = Enum.Material.Fabric, CanCollide = false })
+	leopardRug(cozy, sofaX, y, sofaZ + 12, 22, 12)
 	block(cozy, "BazaCanapea", Vector3.new(16, 2, 5), sofaX, y + 2, sofaZ, PINK, fabric)
 	block(cozy, "Spatar", Vector3.new(16, 4.5, 1.2), sofaX, y + 6.5, sofaZ - 1.9, PINK, fabric)
 	for _, sx in { -1, 1 } do
 		block(cozy, "Brat", Vector3.new(1.2, 4.4, 5), sofaX + 7.6 * sx, y + 4.4, sofaZ, PINK, fabric)
-		blob(cozy, "Perna", Vector3.new(2.2, 2.2, 0.8), CFrame.new(sofaX + 5.2 * sx, y + 4, sofaZ - 0.9) * CFrame.Angles(0, 0, math.rad(12 * sx)), LILAC)
+		blob(
+			cozy,
+			"Perna",
+			Vector3.new(2.2, 2.2, 0.8),
+			CFrame.new(sofaX + 5.2 * sx, y + 4, sofaZ - 0.9) * CFrame.Angles(0, 0, math.rad(12 * sx)),
+			LILAC
+		)
 	end
 	for i = -1, 1 do
 		local pos = Vector3.new(sofaX + i * 4.6, y + 2.4, sofaZ + 0.6)
@@ -832,12 +1181,12 @@ local function buildRoom(startX, floorTop)
 	-- ursulețul mare te întâmpină la intrare
 	plush(cozy, "Ursulet", Vector3.new(cx - 23, y, 21), Vector3.new(cx - 32, y, 0), 2.4)
 
-	-- confetti
+	-- confetti care cade din tavan
 	for i = -1, 1 do
 		local emitterPart = new("Part", {
 			Name = "Confetti",
 			Size = Vector3.new(18, 1, 18),
-			CFrame = CFrame.new(cx + i * 18, y + wallH, i * 8),
+			CFrame = CFrame.new(cx + i * 18, y + wallH - 1.5, i * 8),
 			Anchored = true,
 			CanCollide = false,
 			CanQuery = false,
@@ -845,17 +1194,13 @@ local function buildRoom(startX, floorTop)
 			Transparency = 1,
 		}, room)
 		local emitter = new("ParticleEmitter", {
-			Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, PINK),
-				ColorSequenceKeypoint.new(0.5, LILAC),
-				ColorSequenceKeypoint.new(1, WHITE),
-			}),
-			Rate = 40,
+			Color = CONFETTI_COLORS,
+			Rate = 30,
 			Lifetime = NumberRange.new(4),
-			Speed = NumberRange.new(5),
+			Speed = NumberRange.new(4),
 			SpreadAngle = Vector2.new(30, 30),
 			Size = NumberSequence.new(0.3),
-			Acceleration = Vector3.new(0, -5, 0),
+			Acceleration = Vector3.new(0, -4, 0),
 			Rotation = NumberRange.new(0, 360),
 			RotSpeed = NumberRange.new(100, 200),
 			EmissionDirection = Enum.NormalId.Bottom,
@@ -865,11 +1210,11 @@ local function buildRoom(startX, floorTop)
 		end
 	end
 
-	-- (opțional) poza ei într-o ramă, pe peretele din stânga
+	-- (opțional) poza ei într-o ramă, deasupra canapelei
 	if IMAGES.Poza ~= "" then
-		local frame = block(room, "Rama", Vector3.new(12, 10, 0.6), cx - 8, y + 13, -half + 0.8, GOLD)
+		local frame = block(room, "Rama", Vector3.new(12, 10, 0.6), cx - 8, y + 17, -half + 0.8, GOLD)
 		frame.CFrame = CFrame.lookAt(frame.Position, frame.Position + Vector3.new(0, 0, 1))
-		local photo = block(room, "Poza", Vector3.new(10.6, 8.6, 0.2), cx - 8, y + 12.3, -half + 1.2, WHITE)
+		local photo = block(room, "Poza", Vector3.new(10.6, 8.6, 0.2), cx - 8, y + 16.3, -half + 1.2, WHITE)
 		photo.CFrame = CFrame.lookAt(photo.Position, photo.Position + Vector3.new(0, 0, 1))
 		decal(photo, Enum.NormalId.Front, IMAGES.Poza)
 	end
@@ -943,6 +1288,244 @@ local function buildRoom(startX, floorTop)
 end
 
 ---------------------------------------------------------------------------
+-- 🎉 Sala uriașă de petrecere din jurul traseului
+---------------------------------------------------------------------------
+local function cupcake(parent, x, bottom, z, s, wrapper, frosting)
+	local m = new("Model", { Name = "Briosa" }, parent)
+	cylinder(m, "Hartie", 5 * s, 8 * s, x, bottom, z, wrapper)
+	for i = 1, 18 do
+		local a = i / 18 * math.pi * 2
+		block(m, "Pliu", Vector3.new(0.5 * s, 5 * s, 0.5 * s), x + math.cos(a) * 4 * s, bottom + 5 * s, z + math.sin(a) * 4 * s, wrapper:Lerp(WHITE, 0.35))
+	end
+	local smooth = Enum.Material.SmoothPlastic
+	blob(m, "Blat", Vector3.new(8.6 * s, 3 * s, 8.6 * s), CFrame.new(x, bottom + 5 * s, z), Color3.fromRGB(215, 160, 100), Enum.Material.Sand)
+	local layers = { { 8, 2.6, 6.2 }, { 6.2, 2.4, 7.8 }, { 4.4, 2.2, 9.2 }, { 2, 1.8, 10.4 } }
+	for _, l in layers do
+		blob(m, "Frisca", Vector3.new(l[1] * s, l[2] * s, l[1] * s), CFrame.new(x, bottom + l[3] * s, z), frosting, smooth)
+	end
+	local rng = Random.new(math.floor(x + z))
+	local sprinkleColors = { PINK, LILAC, GOLD, BABY_BLUE, WHITE }
+	for _ = 1, 24 do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local r = rng:NextNumber(1, 3.6) * s
+		local h = bottom + (6.2 + 1.3 * (1 - r / (4 * s))) * s
+		block(m, "Ornament", Vector3.new(0.9 * s, 0.25 * s, 0.25 * s), x + math.cos(a) * r, h, z + math.sin(a) * r, sprinkleColors[rng:NextInteger(1, #sprinkleColors)], {
+			CFrame = CFrame.new(x + math.cos(a) * r, h, z + math.sin(a) * r) * CFrame.Angles(0, rng:NextNumber(0, math.pi), 0),
+			CanCollide = false,
+		})
+	end
+	local cherry = new("Part", {
+		Name = "Cireasa",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(2 * s, 2 * s, 2 * s),
+		CFrame = CFrame.new(x, bottom + 11.8 * s, z),
+		Anchored = true,
+		Color = Color3.fromRGB(220, 30, 60),
+		Material = Enum.Material.SmoothPlastic,
+		Reflectance = 0.15,
+	}, m)
+	cherry.Name = "Cireasa"
+	return m
+end
+
+local function bigCandle(parent, x, bottom, z, height, d)
+	local m = new("Model", { Name = "Lumanare" }, parent)
+	local segs = 6
+	for i = 0, segs - 1 do
+		cylinder(m, "Dunga", height / segs, d, x, bottom + i * height / segs, z, i % 2 == 0 and PINK or WHITE)
+	end
+	cylinder(m, "Fitil", 1.2, 0.3, x, bottom + height, z, Color3.fromRGB(40, 30, 30))
+	local outer = blob(m, "Flacara", Vector3.new(d * 0.45, d * 0.8, d * 0.45), CFrame.new(x, bottom + height + 1.2 + d * 0.35, z), Color3.fromRGB(255, 150, 60), Enum.Material.Neon)
+	blob(m, "FlacaraMiez", Vector3.new(d * 0.25, d * 0.45, d * 0.25), CFrame.new(x, bottom + height + 1 + d * 0.3, z), Color3.fromRGB(255, 240, 160), Enum.Material.Neon)
+	new("PointLight", { Range = 30, Brightness = 1.2, Color = Color3.fromRGB(255, 190, 120) }, outer)
+	return m
+end
+
+local function bigText(part, face, text, color)
+	local gui = new("SurfaceGui", {
+		Name = "Text",
+		Face = face,
+		SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
+		PixelsPerStud = 12,
+		LightInfluence = 0.2,
+	}, part)
+	local label = new("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = text,
+		TextScaled = true,
+		TextColor3 = color,
+		FontFace = Font.fromEnum(Enum.Font.FredokaOne),
+	}, gui)
+	new("UIStroke", { Color = WHITE, Thickness = 6 }, label)
+end
+
+local function buildHall(x1)
+	local hall = new("Folder", { Name = "SalaPetrecere" }, map)
+	local x0, Z, H = -90, 120, 70
+	local len = x1 - x0
+	local mid = (x0 + x1) / 2
+	local FLOOR = 1 -- fața de sus a glazurii
+
+	-- podeaua = glazura roz (te trimite la checkpoint)
+	local glaze = new("Part", {
+		Name = "Glazura",
+		Size = Vector3.new(len, 2, Z * 2),
+		CFrame = CFrame.new(mid, 0, 0),
+		Anchored = true,
+		Color = PINK,
+		Material = Enum.Material.Glass,
+		Transparency = 0.15,
+	}, hall)
+	CollectionService:AddTag(glaze, "Kill")
+
+	-- pereți cu tapet în dungi, plintă albă și cornișă aurie
+	local STRIPE_A = Color3.fromRGB(255, 182, 213)
+	local STRIPE_B = Color3.fromRGB(255, 214, 230)
+	local function stripedWall(from, to, fixed, alongX, height)
+		local n = math.max(1, math.floor((to - from) / 12))
+		local w = (to - from) / n
+		for i = 0, n - 1 do
+			local c = from + (i + 0.5) * w
+			local size = alongX and Vector3.new(w, height, 2) or Vector3.new(2, height, w)
+			local px, pz = if alongX then c else fixed, if alongX then fixed else c
+			block(hall, "Tapet", size, px, FLOOR + height, pz, i % 2 == 0 and STRIPE_A or STRIPE_B, { Material = PLASTER })
+		end
+		local length, center = to - from, (from + to) / 2
+		local px, pz = if alongX then center else fixed, if alongX then fixed else center
+		block(hall, "Plinta", if alongX then Vector3.new(length, 6, 2.8) else Vector3.new(2.8, 6, length), px, FLOOR + 6, pz, WHITE)
+		block(hall, "Cornisa", if alongX then Vector3.new(length, 3, 3.2) else Vector3.new(3.2, 3, length), px, FLOOR + height, pz, GOLD)
+	end
+	stripedWall(x0, x1, -Z, true, H)
+	stripedWall(x0, x1, Z, true, H)
+	stripedWall(-Z, Z, x0, false, H)
+	stripedWall(-Z, Z, x1, false, 55) -- mai jos, ca soarele să intre
+
+	-- inscripții mari pe pereții de la capete
+	local endSign = block(hall, "InscriptieFinal", Vector3.new(0.4, 26, 170), x1 - 1.4, FLOOR + 44, 0, WHITE, {
+		Transparency = 1,
+		CanCollide = false,
+	})
+	bigText(endSign, Enum.NormalId.Left, "HAPPY BIRTHDAY DIVA 🎀", PINK)
+	local startSign = block(hall, "InscriptieStart", Vector3.new(0.4, 22, 150), x0 + 1.4, FLOOR + 50, 0, WHITE, {
+		Transparency = 1,
+		CanCollide = false,
+	})
+	bigText(startSign, Enum.NormalId.Right, "🎂 LA MULȚI ANI! 🎂", LILAC)
+
+	-- beculețe colorate de-a lungul pereților
+	local bulbColors = { PINK, LILAC, GOLD, WHITE, BABY_BLUE }
+	for _, side in { -1, 1 } do
+		local i = 0
+		for bx = x0 + 6, x1 - 6, 10 do
+			i += 1
+			local sag = math.sin(i * 0.9) * 1.2
+			new("Part", {
+				Name = "Bec",
+				Shape = Enum.PartType.Ball,
+				Size = Vector3.new(1.4, 1.4, 1.4),
+				CFrame = CFrame.new(bx, FLOOR + H - 7 + sag, side * (Z - 1.8)),
+				Anchored = true,
+				CanCollide = false,
+				CanQuery = false,
+				CanTouch = false,
+				Color = bulbColors[(i - 1) % #bulbColors + 1],
+				Material = Enum.Material.Neon,
+			}, hall)
+		end
+	end
+
+	-- ghirlande cu stegulețe peste toată sala
+	local flagColors = { PINK, LILAC, GOLD, WHITE, BABY_BLUE }
+	local function garland(gx, topY, sag)
+		local n = 30
+		local pts = {}
+		for i = 0, n do
+			local z = -Z + 3 + (2 * Z - 6) * i / n
+			local t = z / Z
+			pts[i + 1] = Vector3.new(gx, topY - sag * (1 - t * t), z)
+		end
+		local loose = { CanCollide = false, CanQuery = false, CanTouch = false, Anchored = true }
+		for i = 1, n do
+			local a, b = pts[i], pts[i + 1]
+			local m = (a + b) / 2
+			local rope = new("Part", {
+				Name = "Sfoara",
+				Size = Vector3.new(0.25, 0.25, (b - a).Magnitude),
+				CFrame = CFrame.lookAt(m, b),
+				Color = WHITE,
+				Material = Enum.Material.SmoothPlastic,
+			}, hall)
+			for k, v in loose do
+				rope[k] = v
+			end
+			local fw, fh = 5, 6
+			local color = flagColors[(i - 1) % #flagColors + 1]
+			for _, side in { -1, 1 } do
+				local rot = if side > 0 then CFrame.Angles(math.pi, 0, 0) else CFrame.Angles(0, 0, math.pi)
+				local flag = new("WedgePart", {
+					Name = "Stegulet",
+					Size = Vector3.new(0.15, fh, fw / 2),
+					CFrame = CFrame.new(gx, m.Y - 0.1 - fh / 2, m.Z + side * fw / 4) * rot,
+					Color = color,
+					Material = Enum.Material.Fabric,
+				}, hall)
+				for k, v in loose do
+					flag[k] = v
+				end
+			end
+		end
+	end
+	for _, gx in { 30, 130, 230, 330, 430, 530, x1 - 60 } do
+		garland(gx, FLOOR + H - 8, 16)
+	end
+
+	-- baloane mari lângă pereți și câteva deasupra traseului
+	local rng = Random.new(2026)
+	local balloonColors = { PINK, LILAC, GOLD, WHITE, BABY_BLUE, PASTEL }
+	for _, side in { -1, 1 } do
+		for bx = x0 + 40, x1 - 40, 60 do
+			for _ = 1, 3 do
+				local size = rng:NextNumber(6, 9)
+				local h = rng:NextNumber(14, 42)
+				balloon(
+					hall,
+					Vector3.new(bx + rng:NextNumber(-8, 8), FLOOR + h, side * (Z - rng:NextNumber(10, 22))),
+					balloonColors[rng:NextInteger(1, #balloonColors)],
+					size,
+					h - size * 0.7
+				)
+			end
+		end
+	end
+	for _ = 1, 12 do
+		local side = rng:NextInteger(0, 1) * 2 - 1
+		balloon(
+			hall,
+			Vector3.new(rng:NextNumber(20, x1 - 120), FLOOR + rng:NextNumber(45, 58), side * rng:NextNumber(25, 70)),
+			balloonColors[rng:NextInteger(1, #balloonColors)],
+			rng:NextNumber(5, 7),
+			8
+		)
+	end
+
+	-- cadouri uriașe, brioșe uriașe și lumânări uriașe pe margini
+	local giftColors = { { LILAC, PINK }, { PINK, WHITE }, { BABY_BLUE, PINK }, { CREAM, GOLD }, { PINK, LILAC } }
+	local i = 0
+	for gx = x0 + 60, x1 - 80, 110 do
+		i += 1
+		local side = if i % 2 == 0 then 1 else -1
+		local c = giftColors[(i - 1) % #giftColors + 1]
+		local sz = rng:NextNumber(14, 22)
+		giftBox(hall, gx, FLOOR, side * (Z - 24), Vector3.new(sz, sz * 0.8, sz), c[1], c[2], false)
+		cupcake(hall, gx + 50, FLOOR, -side * (Z - 26), 2.6, if i % 2 == 0 then PINK else LILAC, if i % 2 == 0 then CREAM else PASTEL)
+	end
+	for _, p in { { x0 + 18, -Z + 18 }, { x0 + 18, Z - 18 }, { x1 - 18, -Z + 18 }, { x1 - 18, Z - 18 } } do
+		bigCandle(hall, p[1], FLOOR, p[2], 34, 6)
+	end
+end
+
+---------------------------------------------------------------------------
 -- 🥤 Tool-ul Latte (în ServerStorage)
 ---------------------------------------------------------------------------
 local function buildLatte()
@@ -979,7 +1562,9 @@ end
 local function installScripts()
 	addScript("Script", "TasteSiGogosele", SOURCES.TasteSiGogosele, ServerScriptService)
 	addScript("Script", "Checkpoints", SOURCES.Checkpoints, ServerScriptService)
+	addScript("Script", "Cadouri", SOURCES.Cadouri, ServerScriptService)
 	addScript("LocalScript", "AnimatieDiva", SOURCES.AnimatieDiva, StarterPlayer.StarterPlayerScripts)
+	addScript("LocalScript", "Decor", SOURCES.Decor, StarterPlayer.StarterPlayerScripts)
 end
 
 ---------------------------------------------------------------------------
@@ -991,6 +1576,7 @@ local ok, err = pcall(function()
 	buildLighting()
 	local roomX, roomTop = buildCourse()
 	buildRoom(roomX, roomTop)
+	buildHall(roomX + 200)
 	buildLatte()
 	installScripts()
 end)

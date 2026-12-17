@@ -10,11 +10,11 @@ Un obby scurt, **roz peste tot**, inspirat de *Keyboard Escape*: alergi pe o tas
 ## ⚡ Construiește harta automat
 
 1. Roblox Studio → New → **Baseplate**
-2. View → **Command Bar**
+2. **Window → Script ▸ → Command Bar** (în Studio-ul nou nu mai e în View)
 3. Deschide [`build/Builder.lua`](build/Builder.lua), copiază tot, lipește în Command Bar, Enter
 4. Apasă **F5** ca să testezi
 
-Constructorul face tot traseul, camera surpriză (cu canapea și plușuri), colțul 5 to go, tool-ul Latte, un soare mare și cald în fața traseului, și pune scripturile la locul lor. Șterge `Baseplate`-ul gri. ID-urile de poze și sunete se pun în secțiunea `CONFIG` de sus; apoi îl rulezi din nou (reface totul, Ctrl+Z anulează).
+Constructorul face tot traseul (snack-uri 3D cu sunete, gogoșele care rămân turtite cât stai pe ele), o sală uriașă roz de petrecere (baloane care plutesc, ghirlande, brioșe, cadouri și lumânări uriașe), căsuța surpriză cu acoperiș de țiglă, ferestre și covor cu leopard, cadouri care se deschid, jeleuri pe care sari, colțul 5 to go, tool-ul Latte, muzica și un soare cald, și pune scripturile la locul lor. Șterge `Baseplate`-ul gri. ID-urile de poze și sunete se pun în secțiunea `CONFIG` de sus; apoi îl rulezi din nou (reface totul, Ctrl+Z anulează).
 
 **Pentru cine modifică codul:** scripturile de joc sunt în `src/`, constructorul în `tools/Builder.template.lua`. După orice schimbare: `python tools/make_builder.py` (regenerează `build/Builder.lua`) și `selene src build`.
 
@@ -152,6 +152,8 @@ Constructorul face tot traseul, camera surpriză (cu canapea și plușuri), col�
 - [ ] **Zara Larsson:** NU urca melodia ta. Roblox o respinge (copyright) și poți primi avertisment pe cont.
   - [ ] Caută în **Creator Store → Audio** numele ei. Dacă apare oficial, publicat de un cont verificat, îl poți folosi.
   - [ ] Dacă nu apare, caută `pop`, `happy pop`, `dance pop`, `upbeat` și alege ceva vesel din biblioteca licențiată (au sute de piese).
+- [x] Constructorul pune deja muzica: **Happy Birthday Soulful Dance Pop (Female)**, `120317635822527` (licențiată, din Creator Store). Zara Larsson nu există în Creator Store.
+  - Alte piese verificate, de pus în `CONFIG → SOUNDS.Music`: `95445572059453` (Happy Birthday Dance-Pop Playtime), `126436011786439` (Happy Birthday to You, Dance Pop), `9043574701` (Pop Happy Birthday, APM), `140175169828824` (Kawaii Future Pop), `132764607139692` (Sunshine State of Mind)
 - [ ] Pune Sound-ul în `SoundService` sau `Workspace`, cu `Looped` = ✅, `Playing` = ✅, `Volume` = `0.3`
 - [ ] (opțional) Altă piesă doar în camera surpriză: Sound în FinishPad, pornită din Script 3
 
@@ -179,6 +181,8 @@ Constructorul face tot traseul, camera surpriză (cu canapea și plușuri), col�
 ---
 
 ## 📦 ANEXĂ — Scripturi gata de lipit
+
+> ⚠️ Asta e varianta inițială. Codul la zi (gogoșele care rămân turtite, firimituri, confetti la checkpoint, cadouri, jeleuri, baloane) e în [`src/`](src/), iar constructorul îl pune singur în joc.
 
 ### Script 1 — Taste & Gogoșele
 📍 **Script** în `ServerScriptService` · funcționează pe tot ce are tag-ul `PressKey`, `Squishy` sau `Kill`

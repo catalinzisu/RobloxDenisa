@@ -30,6 +30,15 @@ for _, cp in checkpoints:GetChildren() do
 			local stage = player.leaderstats.Stage
 			if n and n > stage.Value then
 				stage.Value = n
+				-- 🎉 mică sărbătoare: confetti + clinchet
+				local confetti = cp:FindFirstChild("Confetti")
+				if confetti then
+					confetti:Emit(70)
+				end
+				local ding = cp:FindFirstChild("Ding")
+				if ding then
+					ding:Play()
+				end
 			end
 		end)
 	end

@@ -4,11 +4,13 @@
     "$className": "DataModel",
     "ServerScriptService": {
       "TasteSiGogosele": { "$path": "src/ServerScriptService/TasteSiGogosele.server.lua" },
-      "Checkpoints": { "$path": "src/ServerScriptService/Checkpoints.server.lua" }
+      "Checkpoints": { "$path": "src/ServerScriptService/Checkpoints.server.lua" },
+      "Cadouri": { "$path": "src/ServerScriptService/Cadouri.server.lua" }
     },
     "StarterPlayer": {
       "StarterPlayerScripts": {
-        "AnimatieDiva": { "$path": "src/StarterPlayerScripts/AnimatieDiva.client.lua" }
+        "AnimatieDiva": { "$path": "src/StarterPlayerScripts/AnimatieDiva.client.lua" },
+        "Decor": { "$path": "src/StarterPlayerScripts/Decor.client.lua" }
       }
     }
   }
