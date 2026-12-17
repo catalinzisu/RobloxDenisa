@@ -148,6 +148,36 @@ local LOCURI = {
 	{ "dreapta", 26 },
 }
 
+-- o poză înrămată; scale = 1 în cameră, mai mare pe traseu
+local function framedPhoto(name, cf, poza, url, scale)
+	local w, h = 7.2 * scale, 5.4 * scale
+	if poza.inalta then
+		w, h = 5.8 * scale, 7.6 * scale
+	end
+	local model = Instance.new("Model")
+	model.Name = name
+	model.Parent = root
+	box(model, "Rama", Vector3.new(w + 0.8 * scale, h + 0.8 * scale, 0.4), cf * CFrame.new(0, 0, -0.2), GOLD)
+	local panel = box(model, "Panou", Vector3.new(w, h, 0.1), cf * CFrame.new(0, 0, -0.45), CREAM)
+	local g = gui(panel, poza.text, PINK)
+	if url then
+		local image = Instance.new("ImageLabel")
+		image.Name = "Imagine"
+		image.Size = UDim2.fromScale(1, 1)
+		image.BackgroundTransparency = 1
+		image.ScaleType = Enum.ScaleType.Crop
+		image.ZIndex = 2
+		image.Image = url
+		image.Parent = g
+	end
+	bow(model, cf * CFrame.new(0, h / 2 + 0.4 * scale, -0.7 * scale), scale, RED)
+	return model, h
+end
+
+-- pe traseu: panouri mari, stânga-dreapta, întoarse spre cine vine
+local TRASEU_START, TRASEU_FINAL = 45, 540
+local total = math.min(#POZE, #LOCURI)
+
 local photos = 0
 for i, poza in ipairs(POZE) do
 	local loc = LOCURI[i]
@@ -155,29 +185,25 @@ for i, poza in ipairs(POZE) do
 		warn("Sunt doar " .. #LOCURI .. " locuri pentru poze; restul sunt ignorate.")
 		break
 	end
-	local w, h = 7.2, 5.4
-	if poza.inalta then
-		w, h = 5.8, 7.6
-	end
-	local cf = onWall(loc[1], loc[2], 12)
-	local model = Instance.new("Model")
-	model.Name = "Poza" .. i
-	model.Parent = root
-	box(model, "Rama", Vector3.new(w + 0.8, h + 0.8, 0.4), cf * CFrame.new(0, 0, -0.2), GOLD)
-	local panel = box(model, "Panou", Vector3.new(w, h, 0.1), cf * CFrame.new(0, 0, -0.45), CREAM)
-	local g = gui(panel, poza.text, PINK)
+	local url = nil
 	if poza.id ~= "" then
-		local image = Instance.new("ImageLabel")
-		image.Name = "Imagine"
-		image.Size = UDim2.fromScale(1, 1)
-		image.BackgroundTransparency = 1
-		image.ScaleType = Enum.ScaleType.Crop
-		image.ZIndex = 2
-		image.Image = imageUrl(poza.id)
-		image.Parent = g
+		url = imageUrl(poza.id)
 		photos = photos + 1
 	end
-	bow(model, cf * CFrame.new(0, h / 2 + 0.4, -0.7), 1, RED)
+	framedPhoto("Poza" .. i, onWall(loc[1], loc[2], 12), poza, url, 1)
+
+	local px = TRASEU_START
+	if total > 1 then
+		px = TRASEU_START + (TRASEU_FINAL - TRASEU_START) * (i - 1) / (total - 1)
+	end
+	local side = i % 2 == 0 and 1 or -1
+	-- zona finală urcă, așa că urcă și panourile
+	local pos = Vector3.new(px, 23 + math.max(0, px - 440) * 0.08, side * 26)
+	local cf = CFrame.lookAt(pos, Vector3.new(px - 45, pos.Y - 4, 0))
+	local model, h = framedPhoto("PozaTraseu" .. i, cf, poza, url, 2.2)
+	local poleTop = pos.Y - h / 2
+	local behind = cf * CFrame.new(0, 0, 0.6)
+	box(model, "Stalp", Vector3.new(1, poleTop + 2, 1), CFrame.new(behind.Position.X, poleTop / 2 + 1, behind.Position.Z), WHITE)
 end
 
 ---------------------------------------------------------------------------
@@ -212,7 +238,10 @@ local LILAC = Color3.fromRGB(200, 160, 245)
 local PLUM = Color3.fromRGB(150, 100, 205)
 local MINT = Color3.fromRGB(165, 235, 210)
 
-local function divina(position, lookAt, s)
+local function divina(position, lookAt, s, colors)
+	local BODY = colors and colors[1] or LILAC
+	local ACCENT = colors and colors[2] or PLUM
+	local DRESS = colors and colors[3] or MINT
 	local model = Instance.new("Model")
 	model.Name = "Divina"
 	model.Parent = root
@@ -220,26 +249,26 @@ local function divina(position, lookAt, s)
 	local function piece(name, size, px, py, pz, color, tilt)
 		return blob(model, name, size * s, base * CFrame.new(px * s, py * s, pz * s) * CFrame.Angles(0, 0, math.rad(tilt or 0)), color)
 	end
-	piece("Corp", Vector3.new(1.6, 2.2, 1.5), 0, 1.1, 0, LILAC)
-	piece("Rochita", Vector3.new(2.3, 1.1, 2.1), 0, 0.95, 0, MINT)
-	piece("Cap", Vector3.new(2.5, 2.3, 2.1), 0, 3, 0, LILAC)
+	piece("Corp", Vector3.new(1.6, 2.2, 1.5), 0, 1.1, 0, BODY)
+	piece("Rochita", Vector3.new(2.3, 1.1, 2.1), 0, 0.95, 0, DRESS)
+	piece("Cap", Vector3.new(2.5, 2.3, 2.1), 0, 3, 0, BODY)
 	piece("Bot", Vector3.new(1.1, 0.7, 0.5), 0, 2.6, -0.9, CREAM)
 	piece("Nas", Vector3.new(0.26, 0.2, 0.16), 0, 2.78, -1.14, PINK)
 	piece("Zambet", Vector3.new(0.3, 0.07, 0.07), -0.12, 2.5, -1.14, DARK, -25)
 	piece("Zambet", Vector3.new(0.3, 0.07, 0.07), 0.12, 2.5, -1.14, DARK, 25)
 	for _, sx in ipairs({ -1, 1 }) do
-		piece("Ureche", Vector3.new(0.7, 1.5, 0.5), 0.85 * sx, 4.1, 0, PLUM, -20 * sx)
+		piece("Ureche", Vector3.new(0.7, 1.5, 0.5), 0.85 * sx, 4.1, 0, ACCENT, -20 * sx)
 		piece("Ochi", Vector3.new(0.46, 0.54, 0.16), 0.58 * sx, 3.1, -0.91, DARK)
 		piece("Sclipici", Vector3.new(0.16, 0.18, 0.08), 0.58 * sx + 0.08, 3.22, -1, WHITE)
 		piece("Obraz", Vector3.new(0.4, 0.24, 0.12), 0.85 * sx, 2.68, -0.74, PINK)
-		piece("Mana", Vector3.new(0.45, 1, 0.45), 0.95 * sx, 1.7, -0.2, LILAC, 35 * sx)
-		piece("Picior", Vector3.new(0.65, 0.5, 0.9), 0.42 * sx, 0.25, -0.5, PLUM)
+		piece("Mana", Vector3.new(0.45, 1, 0.45), 0.95 * sx, 1.7, -0.2, BODY, 35 * sx)
+		piece("Picior", Vector3.new(0.65, 0.5, 0.9), 0.42 * sx, 0.25, -0.5, ACCENT)
 	end
 	for k = -2, 2 do
 		local color = ({ PINK, GOLD, WHITE, GOLD, PINK })[k + 3]
 		piece("Floare", Vector3.new(0.45, 0.45, 0.4), k * 0.38, 4.02 - math.abs(k) * 0.12, -0.6, color)
 	end
-	piece("Coada", Vector3.new(0.4, 1.8, 0.4), 0.9, 1.4, 0.9, PLUM, -30)
+	piece("Coada", Vector3.new(0.4, 1.8, 0.4), 0.9, 1.4, 0.9, ACCENT, -30)
 	return model
 end
 
@@ -252,8 +281,104 @@ solid.CanCollide = true
 divina(Vector3.new(cx + 4, y + 10.5, -6), Vector3.new(cx - 32, y, -6), 0.55)
 divina(Vector3.new(cx + 27, y + 4.4, 15), Vector3.new(cx, y, 15), 0.55)
 
+-- 🐈 pisicile gigantice din fundal (cam 44 de unități înălțime)
+local GIGANTICE = {
+	{ 60, -80 },
+	{ 160, 80, { Color3.fromRGB(255, 225, 190), Color3.fromRGB(240, 165, 110), PINK } },
+	{ 270, -80, { WHITE, Color3.fromRGB(255, 150, 195), LILAC } },
+	{ 380, 80, { Color3.fromRGB(255, 185, 215), PINK, CREAM } },
+	{ 490, -80, { Color3.fromRGB(190, 215, 255), Color3.fromRGB(130, 165, 240), GOLD } },
+}
+for _, g in ipairs(GIGANTICE) do
+	local model = divina(Vector3.new(g[1], 1, g[2]), Vector3.new(g[1] - 50, 1, 0), 9, g[3])
+	model.Name = "PisicaGigantica"
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.CastShadow = false
+			part.CanQuery = false
+			part.CanTouch = false
+		end
+	end
+end
+
 -- fundiță uriașă deasupra ușii, în interior
 bow(root, onWall("fata", 0, 16.8) * CFrame.new(0, 0, -0.8), 2.4, RED)
+
+---------------------------------------------------------------------------
+-- ⚡ Încărcare mai rapidă
+---------------------------------------------------------------------------
+-- podeaua era din sticlă semitransparentă, pe toată sala: greu de afișat
+local map = workspace:FindFirstChild("DivaMap")
+local glaze = map and map:FindFirstChild("Glazura", true)
+if glaze then
+	glaze.Material = SMOOTH
+	glaze.Transparency = 0
+	glaze.Reflectance = 0.08
+else
+	warn("Nu găsesc podeaua (Glazura), a rămas neschimbată.")
+end
+
+-- harta întreagă se încarcă de la început, nu pe bucăți
+pcall(function()
+	workspace.StreamingEnabled = false
+end)
+if workspace.StreamingEnabled then
+	warn("Debifează de mână: Explorer > Workspace > Properties > StreamingEnabled")
+end
+
+-- ecran roz care ține până se încarcă modelele și pozele (maxim 15 secunde)
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
+local oldLoader = ReplicatedFirst:FindFirstChild("IncarcareSurprize")
+if oldLoader then
+	oldLoader:Destroy()
+end
+local loader = Instance.new("LocalScript")
+loader.Name = "IncarcareSurprize"
+loader.Source = [[
+local ContentProvider = game:GetService("ContentProvider")
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
+local Players = game:GetService("Players")
+
+local gui = Instance.new("ScreenGui")
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 1000
+gui.ResetOnSpawn = false
+local label = Instance.new("TextLabel")
+label.Size = UDim2.fromScale(1, 1)
+label.BackgroundColor3 = Color3.fromRGB(255, 192, 218)
+label.TextColor3 = Color3.fromRGB(255, 255, 255)
+label.FontFace = Font.fromEnum(Enum.Font.FredokaOne)
+label.TextSize = 42
+label.TextWrapped = true
+label.Text = "🎀 Se pregătește surpriza... 🎀"
+label.Parent = gui
+gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+ReplicatedFirst:RemoveDefaultLoadingScreen()
+
+local done = false
+task.spawn(function()
+	if not game:IsLoaded() then
+		game.Loaded:Wait()
+	end
+	pcall(function()
+		local list = {}
+		for _, name in ipairs({ "DivaMap", "Surprize" }) do
+			local folder = workspace:FindFirstChild(name)
+			if folder then
+				table.insert(list, folder)
+			end
+		end
+		ContentProvider:PreloadAsync(list)
+	end)
+	done = true
+end)
+local start = os.clock()
+while not done and os.clock() - start < 15 do
+	task.wait(0.1)
+end
+gui:Destroy()
+]]
+loader.Parent = ReplicatedFirst
 
 ---------------------------------------------------------------------------
 -- 🎵 Muzica
