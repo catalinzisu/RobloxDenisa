@@ -21,13 +21,17 @@ local POZE = {
 
 -- Maxim 5 mesaje.
 local MESAJE = {
-	"La mulți ani, DIVA! 🎂",
-	"Să ai un an la fel de minunat ca tine 💖",
-	"Îți mulțumim că ești prietena noastră 🎀",
+	"La mulți ani, Denisa! 🎂",
+	"La mulți bani! 💸",
+	"Galbin 💛",
 }
 
 -- Altă melodie din Creator Store (doar cifrele); gol = rămâne cea de acum.
 local MUZICA = ""
+
+-- Melodia care pornește când intri în căsuță (Happy Birthday to You, Dance Pop,
+-- din lista verificată în README). Cea de pe traseu se oprește cât ești înăuntru.
+local MUZICA_CASUTA = "126436011786439"
 
 ---------------------------------------------------------------------------
 local SoundService = game:GetService("SoundService")
@@ -369,6 +373,10 @@ task.spawn(function()
 				table.insert(list, folder)
 			end
 		end
+		local song = game:GetService("SoundService"):FindFirstChild("MuzicaCasuta")
+		if song then
+			table.insert(list, song)
+		end
 		ContentProvider:PreloadAsync(list)
 	end)
 	done = true
@@ -391,6 +399,62 @@ if MUZICA ~= "" then
 	else
 		warn("Nu găsesc SoundService.Muzica, melodia a rămas neschimbată.")
 	end
+end
+
+-- 🏠 melodia din căsuță
+local StarterPlayerScripts = game:GetService("StarterPlayer").StarterPlayerScripts
+for _, item in ipairs({ { SoundService, "MuzicaCasuta" }, { StarterPlayerScripts, "MuzicaInCasuta" } }) do
+	local previous = item[1]:FindFirstChild(item[2])
+	if previous then
+		previous:Destroy()
+	end
+end
+if MUZICA_CASUTA ~= "" then
+	local song = Instance.new("Sound")
+	song.Name = "MuzicaCasuta"
+	song.SoundId = "rbxassetid://" .. MUZICA_CASUTA
+	song.Volume = 0
+	song.Looped = true
+	song:SetAttribute("Centru", Vector3.new(cx, y, 0))
+	song.Parent = SoundService
+
+	local switcher = Instance.new("LocalScript")
+	switcher.Name = "MuzicaInCasuta"
+	switcher.Source = [[
+local Players = game:GetService("Players")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+
+local song = SoundService:WaitForChild("MuzicaCasuta")
+local background = SoundService:WaitForChild("Muzica", 10)
+local backgroundVolume = background and background.Volume or 0
+local center = song:GetAttribute("Centru")
+local fade = TweenInfo.new(1.5)
+local inside = false
+
+while true do
+	local character = Players.LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local now = false
+	if root then
+		local d = root.Position - center
+		now = math.abs(d.X) < 32 and math.abs(d.Z) < 32 and d.Y > -3 and d.Y < 20
+	end
+	if now ~= inside then
+		inside = now
+		if inside then
+			song.TimePosition = 0
+			song:Play()
+		end
+		TweenService:Create(song, fade, { Volume = inside and 0.5 or 0 }):Play()
+		if background then
+			TweenService:Create(background, fade, { Volume = inside and 0 or backgroundVolume }):Play()
+		end
+	end
+	task.wait(0.2)
+end
+]]
+	switcher.Parent = StarterPlayerScripts
 end
 
 ChangeHistoryService:SetWaypoint("Surprize DIVA")
