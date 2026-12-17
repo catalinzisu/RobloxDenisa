@@ -58,6 +58,19 @@ local old = workspace:FindFirstChild("Surprize")
 if old then
 	old:Destroy()
 end
+local ServerScriptService = game:GetService("ServerScriptService")
+local StarterPlayerScripts = game:GetService("StarterPlayer").StarterPlayerScripts
+for _, item in ipairs({
+	{ SoundService, "MuzicaCasuta" },
+	{ StarterPlayerScripts, "MuzicaInCasuta" },
+	{ StarterPlayerScripts, "DorintaEfecte" },
+	{ ServerScriptService, "Dorinta" },
+}) do
+	local previous = item[1]:FindFirstChild(item[2])
+	if previous then
+		previous:Destroy()
+	end
+end
 local root = Instance.new("Folder")
 root.Name = "Surprize"
 root.Parent = workspace
@@ -306,6 +319,244 @@ for _, g in ipairs(GIGANTICE) do
 	end
 end
 
+-- 🐴 animalele din pozele voastre, pe marginea traseului
+local function animal(name, position, lookAt, s)
+	local model = Instance.new("Model")
+	model.Name = name
+	model.Parent = root
+	local base = CFrame.lookAt(position, Vector3.new(lookAt.X, position.Y, lookAt.Z))
+	-- pitch: negativ = partea din față coboară; tilt = înclinare laterală
+	local function piece(pieceName, size, px, py, pz, color, pitch, tilt)
+		local part = blob(
+			model,
+			pieceName,
+			size * s,
+			base * CFrame.new(px * s, py * s, pz * s) * CFrame.Angles(math.rad(pitch or 0), 0, math.rad(tilt or 0)),
+			color
+		)
+		part.CanQuery = false
+		part.CanTouch = false
+		return part
+	end
+	return piece, model, base
+end
+
+local function horse(name, position, lookAt, s, coat, mane, hoof, star)
+	local piece, model, base = animal(name, position, lookAt, s)
+	piece("Corp", Vector3.new(2, 2.1, 4.2), 0, 3.4, 0, coat)
+	piece("Piept", Vector3.new(1.8, 2.1, 1.7), 0, 3.6, -1.5, coat)
+	piece("Crupa", Vector3.new(2, 2.2, 1.9), 0, 3.5, 1.4, coat)
+	piece("Gat", Vector3.new(1.1, 2.8, 1.4), 0, 4.9, -2.3, coat, -35)
+	piece("Cap", Vector3.new(0.95, 1, 2.1), 0, 5.95, -3.4, coat, -30)
+	piece("Bot", Vector3.new(0.75, 0.7, 0.8), 0, 5.5, -4.2, coat)
+	if star then
+		piece("Stea", Vector3.new(0.3, 0.3, 0.3), 0, 6.1, -4.05, WHITE)
+	end
+	for _, sx in ipairs({ -1, 1 }) do
+		piece("Ureche", Vector3.new(0.28, 0.7, 0.25), 0.3 * sx, 6.7, -2.9, coat)
+		piece("OchiAlb", Vector3.new(0.12, 0.34, 0.36), 0.44 * sx, 6.1, -3.4, WHITE)
+		piece("Ochi", Vector3.new(0.14, 0.26, 0.26), 0.47 * sx, 6.1, -3.42, DARK)
+		piece("Nara", Vector3.new(0.12, 0.14, 0.12), 0.2 * sx, 5.55, -4.56, DARK)
+		for _, pz in ipairs({ -1.5, 1.5 }) do
+			piece("Picior", Vector3.new(0.65, 3.4, 0.75), 0.6 * sx, 1.7, pz, coat)
+			piece("Copita", Vector3.new(0.7, 0.5, 0.85), 0.6 * sx, 0.25, pz, hoof)
+		end
+	end
+	for k = 0, 4 do
+		piece("Coama", Vector3.new(0.4, 0.95, 0.75), 0, 6.5 - k * 0.45, -2.55 + k * 0.32, mane, -35)
+	end
+	piece("Coada", Vector3.new(0.5, 2.6, 0.6), 0, 2.9, 2.5, mane, -12)
+	bow(model, base * CFrame.new(0, 3.9 * s, -2.5 * s), 0.8 * s, PINK)
+end
+
+local function orangeCat(position, lookAt, s)
+	local GINGER = Color3.fromRGB(225, 160, 95)
+	local STRIPE = Color3.fromRGB(195, 125, 65)
+	local piece = animal("PisicaPortocalie", position, lookAt, s)
+	piece("Corp", Vector3.new(1.8, 2.6, 1.8), 0, 1.4, 0.2, GINGER)
+	piece("Piept", Vector3.new(1.1, 1.6, 0.6), 0, 1.6, -0.55, WHITE)
+	piece("Cap", Vector3.new(1.7, 1.5, 1.5), 0, 3.2, -0.2, GINGER)
+	piece("Bot", Vector3.new(0.8, 0.5, 0.45), 0, 2.95, -0.85, WHITE)
+	piece("Nas", Vector3.new(0.18, 0.13, 0.12), 0, 3.08, -1.07, PINK)
+	for _, sx in ipairs({ -1, 1 }) do
+		piece("Ureche", Vector3.new(0.5, 0.85, 0.3), 0.55 * sx, 3.95, -0.1, GINGER, 0, -18 * sx)
+		piece("UrecheRoz", Vector3.new(0.28, 0.55, 0.1), 0.54 * sx, 3.92, -0.23, PINK, 0, -18 * sx)
+		piece("Ochi", Vector3.new(0.34, 0.36, 0.14), 0.38 * sx, 3.35, -0.85, GOLD)
+		piece("Pupila", Vector3.new(0.14, 0.28, 0.08), 0.38 * sx, 3.35, -0.93, DARK)
+		piece("PiciorFata", Vector3.new(0.5, 1.5, 0.5), 0.4 * sx, 0.9, -0.65, GINGER)
+		piece("Labuta", Vector3.new(0.5, 0.4, 0.8), 0.4 * sx, 0.2, -0.85, WHITE)
+		for k = -1, 1, 2 do
+			piece("Mustata", Vector3.new(0.75, 0.03, 0.03), 0.65 * sx, 2.95 + k * 0.07, -0.95, WHITE, 0, k * 8 * sx)
+		end
+	end
+	for k = -1, 1 do
+		piece("Dunga", Vector3.new(0.13, 0.4, 0.14), k * 0.25, 3.75, -0.69, STRIPE)
+	end
+	piece("Coada", Vector3.new(0.4, 0.4, 2), 1, 0.35, 0.1, GINGER)
+	piece("VarfCoada", Vector3.new(0.42, 0.42, 0.6), 1, 0.35, -0.8, WHITE)
+end
+
+orangeCat(Vector3.new(70, 1, -34), Vector3.new(30, 1, 0), 3.5)
+horse("CalNegru", Vector3.new(195, 1, 38), Vector3.new(150, 1, 0), 2.6, Color3.fromRGB(52, 42, 44), Color3.fromRGB(22, 18, 22), Color3.fromRGB(90, 75, 70), true)
+horse("CalAlb", Vector3.new(335, 1, -38), Vector3.new(290, 1, 0), 2.6, Color3.fromRGB(232, 230, 228), Color3.fromRGB(62, 60, 68), Color3.fromRGB(110, 100, 98), false)
+
+---------------------------------------------------------------------------
+-- 🎂 Suflă în lumânări
+---------------------------------------------------------------------------
+local wish = box(root, "Dorinta", Vector3.new(1, 1, 1), CFrame.new(cx - 3, y + 3, -6), WHITE)
+wish.Transparency = 1
+wish.CanQuery = false
+wish.CanTouch = false
+wish:SetAttribute("Tort", Vector3.new(cx + 4, y, -6))
+wish:SetAttribute("Centru", Vector3.new(cx, y, 0))
+wish:SetAttribute("Suflat", 0)
+local prompt = Instance.new("ProximityPrompt")
+prompt.Name = "Sufla"
+prompt.ActionText = "Suflă în lumânări 🎂"
+prompt.ObjectText = "Pune-ți o dorință"
+prompt.HoldDuration = 1
+prompt.MaxActivationDistance = 12
+prompt.RequiresLineOfSight = false
+prompt.Parent = wish
+
+local wishServer = Instance.new("Script")
+wishServer.Name = "Dorinta"
+wishServer.Source = [[
+local wish = workspace:WaitForChild("Surprize"):WaitForChild("Dorinta")
+local prompt = wish:WaitForChild("Sufla")
+local cake = wish:GetAttribute("Tort")
+
+-- doar flăcările de pe tort, nu și cele de la lumânările uriașe
+local flames = {}
+for _, part in ipairs(workspace:WaitForChild("DivaMap"):GetDescendants()) do
+	if part.Name == "Flacara" and part:IsA("BasePart") then
+		local d = part.Position - cake
+		if math.abs(d.X) < 5 and math.abs(d.Z) < 5 then
+			table.insert(flames, part)
+		end
+	end
+end
+
+local function setFlames(lit)
+	for _, flame in ipairs(flames) do
+		flame.Transparency = lit and 0 or 1
+		local light = flame:FindFirstChildOfClass("PointLight")
+		if light then
+			light.Enabled = lit
+		end
+	end
+end
+
+prompt.Triggered:Connect(function()
+	if not prompt.Enabled then
+		return
+	end
+	prompt.Enabled = false
+	setFlames(false)
+	wish:SetAttribute("Suflat", wish:GetAttribute("Suflat") + 1)
+	task.wait(20) -- apoi se reaprind, ca să mai sufle cineva
+	setFlames(true)
+	prompt.Enabled = true
+end)
+]]
+wishServer.Parent = ServerScriptService
+
+local wishClient = Instance.new("LocalScript")
+wishClient.Name = "DorintaEfecte"
+wishClient.Source = [[
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+
+local wish = workspace:WaitForChild("Surprize"):WaitForChild("Dorinta")
+local center = wish:GetAttribute("Centru")
+local colors = {
+	Color3.fromRGB(255, 105, 180),
+	Color3.fromRGB(200, 150, 255),
+	Color3.fromRGB(255, 215, 120),
+	Color3.fromRGB(150, 200, 255),
+	Color3.fromRGB(255, 255, 255),
+}
+
+local function burst()
+	local part = Instance.new("Part")
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.Transparency = 1
+	part.Size = Vector3.new(1, 1, 1)
+	part.Position = center + Vector3.new(math.random(-22, 22), math.random(10, 16), math.random(-22, 22))
+	part.Parent = workspace
+	local color = colors[math.random(1, #colors)]
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparks.Color = ColorSequence.new(color)
+	sparks.LightEmission = 1
+	sparks.Size = NumberSequence.new(0.9, 0)
+	sparks.Lifetime = NumberRange.new(0.8, 1.5)
+	sparks.Speed = NumberRange.new(12, 20)
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.Acceleration = Vector3.new(0, -9, 0)
+	sparks.Drag = 1.5
+	sparks.Enabled = false
+	sparks.Parent = part
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = 24
+	light.Brightness = 3
+	light.Parent = part
+	TweenService:Create(light, TweenInfo.new(1), { Brightness = 0 }):Play()
+	sparks:Emit(70)
+	Debris:AddItem(part, 3)
+end
+
+local function message()
+	local gui = Instance.new("ScreenGui")
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 50
+	gui.ResetOnSpawn = false
+	local label = Instance.new("TextLabel")
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.25)
+	label.Size = UDim2.fromScale(0.1, 0.03)
+	label.BackgroundTransparency = 1
+	label.Text = "🎂 La mulți ani, Denisa! 🎂"
+	label.TextScaled = true
+	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.FontFace = Font.fromEnum(Enum.Font.FredokaOne)
+	label.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 105, 180)
+	stroke.Thickness = 4
+	stroke.Parent = label
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	TweenService:Create(
+		label,
+		TweenInfo.new(0.8, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Size = UDim2.fromScale(0.8, 0.2) }
+	):Play()
+	task.wait(6)
+	TweenService:Create(label, TweenInfo.new(1), { TextTransparency = 1 }):Play()
+	TweenService:Create(stroke, TweenInfo.new(1), { Transparency = 1 }):Play()
+	Debris:AddItem(gui, 1.2)
+end
+
+wish:GetAttributeChangedSignal("Suflat"):Connect(function()
+	local pad = workspace:FindFirstChild("FinishPad")
+	local fanfare = pad and pad:FindFirstChild("Fanfare")
+	if fanfare then
+		fanfare:Play()
+	end
+	task.spawn(message)
+	for _ = 1, 24 do
+		burst()
+		task.wait(0.28)
+	end
+end)
+]]
+wishClient.Parent = StarterPlayerScripts
+
 -- fundiță uriașă deasupra ușii, în interior
 bow(root, onWall("fata", 0, 16.8) * CFrame.new(0, 0, -0.8), 2.4, RED)
 
@@ -402,13 +653,6 @@ if MUZICA ~= "" then
 end
 
 -- 🏠 melodia din căsuță
-local StarterPlayerScripts = game:GetService("StarterPlayer").StarterPlayerScripts
-for _, item in ipairs({ { SoundService, "MuzicaCasuta" }, { StarterPlayerScripts, "MuzicaInCasuta" } }) do
-	local previous = item[1]:FindFirstChild(item[2])
-	if previous then
-		previous:Destroy()
-	end
-end
 if MUZICA_CASUTA ~= "" then
 	local song = Instance.new("Sound")
 	song.Name = "MuzicaCasuta"
