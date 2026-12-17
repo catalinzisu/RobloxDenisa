@@ -588,6 +588,189 @@ for i, scene in ipairs(SCENE) do
 end
 
 ---------------------------------------------------------------------------
+-- 🍭 Tărâmul de dulciuri: umple podeaua de pe lângă sărituri
+---------------------------------------------------------------------------
+local candy = Instance.new("Folder")
+candy.Name = "TaramDulciuri"
+candy.Parent = root
+local rng = Random.new(1812) -- mereu același aranjament
+local PASTELS = { rgb(255, 150, 200), rgb(205, 165, 250), rgb(255, 222, 140), rgb(165, 215, 255), rgb(175, 238, 210), CREAM }
+local function pastel()
+	return PASTELS[rng:NextInteger(1, #PASTELS)]
+end
+
+-- fiecare piesă de decor: 1 unitate locală = s unități în joc
+local TALL = {
+	function(k) -- acadea
+		local c = pastel()
+		k.box(V(0.35, 8, 0.35), 0, 4, 0, WHITE)
+		k.ball(V(5, 5, 1), 0, 9.5, 0, c)
+		k.ball(V(3.7, 3.7, 1.15), 0, 9.5, 0, WHITE)
+		k.ball(V(2.5, 2.5, 1.3), 0, 9.5, 0, c)
+		k.ball(V(1.2, 1.2, 1.45), 0, 9.5, 0, WHITE)
+		k.ball(V(1.5, 1.1, 0.5), -0.75, 6.8, -0.3, RED, 0, 0, -18)
+		k.ball(V(1.5, 1.1, 0.5), 0.75, 6.8, -0.3, RED, 0, 0, 18)
+		k.ball(V(0.6, 0.6, 0.6), 0, 6.8, -0.4, RED)
+	end,
+	function(k) -- turn de macarons
+		for i = 0, 4 do
+			local c, w = pastel(), 4.6 - i * 0.55
+			local x = (i % 2 == 0 and 0.2 or -0.2)
+			k.ball(V(w, 1.3, w), x, 0.7 + i * 1.75, 0, c)
+			k.ball(V(w * 0.94, 0.7, w * 0.94), x, 1.2 + i * 1.75, 0, WHITE)
+			k.ball(V(w, 1.3, w), x, 1.7 + i * 1.75, 0, c)
+		end
+		k.ball(V(1.1, 1.1, 1.1), 0, 10, 0, rgb(225, 40, 75))
+	end,
+	function(k) -- copac din vată de zahăr
+		local c = pastel()
+		k.box(V(0.7, 6, 0.7), 0, 3, 0, WHITE)
+		k.ball(V(5.5, 4, 5), 0, 7, 0, c)
+		k.ball(V(3.6, 3, 3.4), -1.9, 6.3, -0.6, c:Lerp(WHITE, 0.25))
+		k.ball(V(3.6, 3, 3.4), 1.9, 6.5, 0.4, c:Lerp(WHITE, 0.15))
+		k.ball(V(3.6, 3, 3.6), 0.2, 8.8, 0, c:Lerp(WHITE, 0.4))
+	end,
+	function(k) -- floare uriașă
+		local c = pastel()
+		k.box(V(0.35, 7, 0.35), 0, 3.5, 0, rgb(130, 205, 135))
+		k.ball(V(2.4, 0.5, 1), 1.1, 2.6, 0, rgb(130, 205, 135), 0, 0, 25)
+		k.ball(V(2.4, 0.5, 1), -1.1, 3.6, 0, rgb(130, 205, 135), 0, 0, -25)
+		for i = 0, 5 do
+			local a = i / 6 * math.pi * 2
+			k.ball(V(2.2, 2.2, 0.7), math.cos(a) * 1.5, 8 + math.sin(a) * 1.5, 0, c)
+		end
+		k.ball(V(1.6, 1.6, 1.1), 0, 8, -0.1, GOLD)
+	end,
+	function(k) -- inimă pe băț
+		local c = rng:NextInteger(1, 2) == 1 and PINK or RED
+		k.box(V(0.3, 6, 0.3), 0, 3, 0, WHITE)
+		k.ball(V(2.6, 4.6, 1.5), -0.85, 7.7, 0, c, 0, 0, 38)
+		k.ball(V(2.6, 4.6, 1.5), 0.85, 7.7, 0, c, 0, 0, -38)
+		k.ball(V(0.6, 1, 0.3), 1.6, 8.7, -0.6, WHITE, 0, 0, -38)
+	end,
+}
+
+local LOW = {
+	function(k) -- ciupercuțe
+		for _, m in ipairs({ { 0, 0, 1 }, { 1.7, 0.7, 0.65 } }) do
+			local x, z, w = m[1], m[2], m[3]
+			k.ball(V(0.9 * w, 2 * w, 0.9 * w), x, 0.9 * w, z, CREAM)
+			k.ball(V(2.8 * w, 1.6 * w, 2.8 * w), x, 2 * w, z, w == 1 and PINK or rgb(205, 165, 250))
+			k.ball(V(0.55 * w, 0.3 * w, 0.55 * w), x, 2.75 * w, z, WHITE)
+			k.ball(V(0.5 * w, 0.5 * w, 0.3 * w), x - 0.6 * w, 2.3 * w, z - 1.1 * w, WHITE)
+		end
+	end,
+	function(k) -- buchet de flori
+		for i = -1, 1 do
+			local c, h = pastel(), 1.7 + (i % 2) * 0.6
+			k.box(V(0.14, h, 0.14), i * 1.1, h / 2, i * 0.4, rgb(130, 205, 135))
+			k.ball(V(1.3, 0.4, 1.3), i * 1.1, h, i * 0.4, c)
+			k.ball(V(0.5, 0.5, 0.5), i * 1.1, h + 0.15, i * 0.4, GOLD)
+		end
+	end,
+	function(k) -- jeleuri rotunde
+		for _, m in ipairs({ { 0, 0, 2.2 }, { 1.8, -0.5, 1.6 }, { 0.7, 1.6, 1.3 } }) do
+			k.ball(V(m[3], m[3], m[3]), m[1], m[3] * 0.4, m[2], pastel())
+		end
+	end,
+	function(k) -- norișor
+		k.ball(V(4.5, 1.8, 2.6), 0, 0.7, 0, WHITE)
+		k.ball(V(2.4, 2.2, 2.2), -0.8, 1.5, 0, WHITE)
+		k.ball(V(2, 1.7, 1.9), 1, 1.3, 0, CREAM)
+	end,
+}
+
+-- locuri ocupate: { x, z, rază }
+local taken = {}
+for _, g in ipairs(GIGANTICE) do
+	table.insert(taken, { g[1], g[2], 14 })
+end
+local scenes = {}
+for i = 1, #SCENE do
+	local px = TRASEU_START + (TRASEU_FINAL - TRASEU_START) * (i - 1) / (#SCENE - 1)
+	local side = i % 2 == 0 and 1 or -1
+	table.insert(taken, { px, side * 35, 17 })
+	table.insert(scenes, { px, side })
+end
+
+local function free(x, z, radius, tall)
+	-- culoarul săriturilor și căsuța rămân libere
+	if math.abs(z) < 15 + radius or (x > 555 and math.abs(z) < 40 + radius) then
+		return false
+	end
+	for _, t in ipairs(taken) do
+		local dx, dz, r = x - t[1], z - t[2], t[3] + radius
+		if dx * dx + dz * dz < r * r then
+			return false
+		end
+	end
+	if tall then
+		-- nimic înalt între jucător și o scenă
+		for _, sc in ipairs(scenes) do
+			if z * sc[2] > 0 and math.abs(z) < 48 and x > sc[1] - 48 and x < sc[1] then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local function scatter(kinds, count, radius, minScale, maxScale, tall)
+	local placed = 0
+	for _ = 1, count * 25 do
+		if placed >= count then
+			break
+		end
+		local x, z = rng:NextNumber(-65, 745), rng:NextNumber(-74, 74)
+		if free(x, z, radius, tall) then
+			placed = placed + 1
+			table.insert(taken, { x, z, radius })
+			local model = Instance.new("Model")
+			model.Name = tall and "DecorMare" or "DecorMic"
+			model.Parent = candy
+			local pos = V(x, 1, z)
+			-- întors spre cine vine pe traseu
+			local base = CFrame.lookAt(pos, V(x - 45, 1, 0))
+			kinds[(placed - 1) % #kinds + 1](kit(model, base, rng:NextNumber(minScale, maxScale)))
+		end
+	end
+	return placed
+end
+local decorCount = scatter(TALL, 45, 7, 1.7, 2.6, true) + scatter(LOW, 75, 4, 1.5, 2.4, false)
+
+-- arcade de baloane peste traseu: start, cele două checkpoint-uri, înainte de căsuță
+for _, arch in ipairs({ { 8, 10 }, { 292, 10 }, { 428, 10 }, { 566, 21 } }) do
+	local model = Instance.new("Model")
+	model.Name = "ArcadaBaloane"
+	model.Parent = candy
+	local k = kit(model, CFrame.new(arch[1], arch[2] - 4, 0), 1)
+	for i = 0, 16 do
+		local a = i / 16 * math.pi
+		local d = 4.2 + (i % 3) * 0.5
+		k.ball(V(d, d * 1.1, d), (i % 2) * 1.2, math.sin(a) * 22, math.cos(a) * 17, PASTELS[i % 5 + 1])
+	end
+end
+
+-- sclipici care plutește ușor deasupra traseului
+for i = 0, 4 do
+	local cloud = box(candy, "Sclipici", V(110, 1, 90), CFrame.new(60 + i * 115, 46, 0), WHITE)
+	cloud.Transparency = 1
+	cloud.CanQuery = false
+	cloud.CanTouch = false
+	local sparkle = Instance.new("ParticleEmitter")
+	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparkle.Color = ColorSequence.new(rgb(255, 190, 225), rgb(255, 235, 180))
+	sparkle.LightEmission = 0.6
+	sparkle.Size = NumberSequence.new(0.7)
+	sparkle.Rate = 10
+	sparkle.Lifetime = NumberRange.new(8, 11)
+	sparkle.Speed = NumberRange.new(3, 5)
+	sparkle.SpreadAngle = Vector2.new(20, 20)
+	sparkle.EmissionDirection = Enum.NormalId.Bottom
+	sparkle.Parent = cloud
+end
+
+---------------------------------------------------------------------------
 -- 🎂 Suflă în lumânări
 ---------------------------------------------------------------------------
 local wish = box(root, "Dorinta", Vector3.new(1, 1, 1), CFrame.new(cx - 3, y + 3, -6), WHITE)
@@ -889,4 +1072,4 @@ end
 end
 
 ChangeHistoryService:SetWaypoint("Surprize DIVA")
-print("🎀 Gata! Scene puse: " .. #SCENE .. ". Apasă F5 ca să testezi, apoi Ctrl+S.")
+print("🎀 Gata! Scene puse: " .. #SCENE .. ", decoruri: " .. decorCount .. ". Apasă F5 ca să testezi, apoi Ctrl+S.")
