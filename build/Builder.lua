@@ -886,12 +886,41 @@ end
 ---------------------------------------------------------------------------
 -- 🧸 Plușuri (personaje originale, stil kawaii)
 ---------------------------------------------------------------------------
+local PEACH = Color3.fromRGB(252, 218, 178)
+local PINK_SOFT = Color3.fromRGB(255, 170, 196)
 local PLUSHES = {
-	Pisicuta = { body = BABY_BLUE, head = WHITE, ears = "cat", bow = PINK, nose = GOLD },
-	Iepuras = { body = PINK, head = WHITE, ears = "bunny", earColor = WHITE, bow = LILAC },
-	IepurasLila = { body = LILAC, head = WHITE, ears = "bunny", earColor = PLUM, bow = PINK },
-	Broscuta = { body = FROG, head = FROG, ears = "frog" },
-	Ursulet = { body = BEAR, head = BEAR, ears = "bear", bow = PINK, nose = Color3.fromRGB(110, 75, 60) },
+	-- pisicuță piersicie cu dungi și zgardă cu clopoțel
+	Pisicuta = {
+		body = PEACH,
+		head = PEACH,
+		belly = Color3.fromRGB(255, 244, 230),
+		ears = "cat",
+		stripes = Color3.fromRGB(236, 168, 108),
+		nose = PINK_SOFT,
+		collar = PINK,
+		tail = "cat",
+	},
+	Iepuras = { body = PINK, head = WHITE, belly = WHITE, ears = "bunny", earColor = WHITE, bow = LILAC, nose = PINK_SOFT, tail = "puff" },
+	IepurasLila = {
+		body = LILAC,
+		head = WHITE,
+		belly = WHITE,
+		ears = "bunny",
+		earColor = PLUM,
+		flower = PINK,
+		nose = PINK_SOFT,
+		tail = "puff",
+	},
+	Broscuta = { body = FROG, head = FROG, belly = Color3.fromRGB(214, 240, 180), ears = "frog", flower = PINK },
+	Ursulet = {
+		body = BEAR,
+		head = BEAR,
+		belly = Color3.fromRGB(236, 206, 170),
+		ears = "bear",
+		bowtie = PINK,
+		nose = Color3.fromRGB(90, 58, 46),
+		tail = "bear",
+	},
 }
 
 -- `position` = unde stă (jos, la mijloc), `lookAt` = spre ce privește
@@ -899,61 +928,132 @@ local function plush(parent, kind, position, lookAt, scale)
 	local t = PLUSHES[kind]
 	local model = new("Model", { Name = "Plus_" .. kind }, parent)
 	local base = CFrame.lookAt(position, Vector3.new(lookAt.X, position.Y, lookAt.Z))
-	local EYE = Color3.fromRGB(40, 30, 40)
+	local EYE = Color3.fromRGB(34, 26, 36)
+	local muzzle = t.belly
+	local inner = PINK_SOFT
 
 	-- coordonate locale: y în sus, -z = fața plușului
-	local function piece(name, size, x, y, z, color, tilt)
+	local function piece(name, size, x, y, z, color, tilt, mat)
 		local cf = base * CFrame.new(x * scale, y * scale, z * scale)
 		if tilt then
 			cf *= CFrame.Angles(0, 0, math.rad(tilt))
 		end
-		return blob(model, name, size * scale, cf, color)
+		return blob(model, name, size * scale, cf, color, mat)
 	end
-
-	local function bow(x, y, z, color)
-		piece("FundaMijloc", Vector3.new(0.35, 0.35, 0.3), x, y, z, color)
-		piece("Funda", Vector3.new(0.65, 0.55, 0.3), x - 0.4, y, z, color, 15)
-		piece("Funda", Vector3.new(0.65, 0.55, 0.3), x + 0.4, y, z, color, -15)
+	local function shiny(name, size, x, y, z, color)
+		return piece(name, size, x, y, z, color, nil, Enum.Material.SmoothPlastic)
 	end
-
-	model.PrimaryPart = piece("Corp", Vector3.new(1.8, 1.8, 1.6), 0, 0.9, 0, t.body)
-	piece("Cap", Vector3.new(2.6, 2.1, 2.1), 0, 2.75, 0, t.head)
-	for _, sx in { -1, 1 } do
-		piece("Picior", Vector3.new(0.6, 0.4, 0.7), 0.45 * sx, 0.2, -0.55, t.head)
-		piece("Labuta", Vector3.new(0.5, 0.9, 0.5), 0.95 * sx, 1.1, -0.2, t.head)
-		piece("Obraz", Vector3.new(0.38, 0.22, 0.1), 0.85 * sx, 2.5, -0.75, PASTEL)
-
-		if t.ears == "frog" then
-			piece("OchiAlb", Vector3.new(0.8, 0.8, 0.8), 0.6 * sx, 3.75, -0.2, WHITE)
-			piece("Pupila", Vector3.new(0.3, 0.35, 0.15), 0.6 * sx, 3.75, -0.58, EYE)
-		else
-			piece("Ochi", Vector3.new(0.22, 0.32, 0.15), 0.55 * sx, 2.8, -0.93, EYE)
+	local function bow(x, y, z, color, tilt)
+		piece("FundaMijloc", Vector3.new(0.32, 0.32, 0.28), x, y, z, color)
+		piece("Funda", Vector3.new(0.62, 0.5, 0.28), x - 0.36, y, z, color, 18 + (tilt or 0))
+		piece("Funda", Vector3.new(0.62, 0.5, 0.28), x + 0.36, y, z, color, -18 + (tilt or 0))
+	end
+	local function flower(x, y, z, color)
+		for k = 0, 4 do
+			local a = k / 5 * math.pi * 2
+			piece("Petala", Vector3.new(0.3, 0.3, 0.14), x + math.cos(a) * 0.2, y + math.sin(a) * 0.2, z, color)
 		end
+		shiny("MijlocFloare", Vector3.new(0.18, 0.18, 0.16), x, y, z - 0.03, GOLD)
+	end
+
+	-- corp, burtică, cap
+	model.PrimaryPart = piece("Corp", Vector3.new(1.95, 1.9, 1.7), 0, 0.95, 0, t.body)
+	piece("Burtica", Vector3.new(1.25, 1.2, 0.4), 0, 0.92, -0.68, t.belly)
+	local frog = t.ears == "frog"
+	local headY = 2.85
+	piece("Cap", Vector3.new(2.75, 2.2, 2.25), 0, headY, 0, t.head)
+	if not frog then
+		piece("Bot", Vector3.new(1.15, 0.65, 0.5), 0, headY - 0.42, -0.95, muzzle)
+	end
+
+	for _, sx in { -1, 1 } do
+		-- lăbuțe cu pernuțe roz
+		piece("Picior", Vector3.new(0.72, 0.46, 0.9), 0.5 * sx, 0.23, -0.55, t.body)
+		piece("Pernuta", Vector3.new(0.36, 0.3, 0.08), 0.5 * sx, 0.24, -1.0, inner)
+		piece("Labuta", Vector3.new(0.55, 1.05, 0.55), 1.02 * sx, 1.2, -0.25, t.body, -18 * sx)
+		piece("Obraz", Vector3.new(0.42, 0.24, 0.1), 0.88 * sx, headY - 0.32, -0.92, PINK_SOFT)
+
+		-- ochi lucioși cu sclipici
+		local eyeY, eyeZ, eyeX = headY + 0.02, -1.06, 0.56
+		if frog then
+			eyeY, eyeZ, eyeX = headY + 0.95, -0.42, 0.62
+			piece("OchiAlb", Vector3.new(0.85, 0.85, 0.85), eyeX * sx, eyeY, -0.1, WHITE)
+		end
+		shiny("Ochi", Vector3.new(0.27, 0.36, 0.14), eyeX * sx, eyeY, eyeZ, EYE)
+		shiny("Sclipici", Vector3.new(0.1, 0.1, 0.06), eyeX * sx + 0.05, eyeY + 0.09, eyeZ - 0.07, WHITE)
 
 		if t.ears == "cat" then
-			piece("Ureche", Vector3.new(0.7, 0.8, 0.45), 0.85 * sx, 3.7, 0, t.head, -20 * sx)
+			piece("Ureche", Vector3.new(0.75, 0.85, 0.42), 0.85 * sx, headY + 0.95, 0.05, t.head, -22 * sx)
+			piece("UrecheInterior", Vector3.new(0.42, 0.52, 0.1), 0.83 * sx, headY + 0.93, -0.16, inner, -22 * sx)
+			-- mustăți
+			for k = -1, 1, 2 do
+				piece("Mustata", Vector3.new(0.55, 0.04, 0.04), 0.85 * sx, headY - 0.42 + k * 0.08, -1.12, EYE, k * 8 * sx)
+			end
 		elseif t.ears == "bunny" then
-			piece("Ureche", Vector3.new(0.6, 1.9, 0.4), 0.5 * sx, 4.5, 0.1, t.earColor, -10 * sx)
+			piece("Ureche", Vector3.new(0.62, 1.95, 0.42), 0.5 * sx, headY + 1.65, 0.1, t.earColor, -10 * sx)
+			piece("UrecheInterior", Vector3.new(0.32, 1.4, 0.1), 0.5 * sx, headY + 1.62, -0.1, inner, -10 * sx)
 		elseif t.ears == "bear" then
-			piece("Ureche", Vector3.new(0.7, 0.7, 0.35), 1.0 * sx, 3.6, 0, t.head)
+			piece("Ureche", Vector3.new(0.75, 0.75, 0.38), 1.0 * sx, headY + 0.85, 0, t.head)
+			piece("UrecheInterior", Vector3.new(0.4, 0.4, 0.1), 1.0 * sx, headY + 0.83, -0.18, muzzle)
 		end
 	end
 
-	if t.ears == "frog" then
-		piece("Gura", Vector3.new(0.8, 0.12, 0.1), 0, 2.45, -1.0, Color3.fromRGB(200, 70, 100))
+	-- nas și guriță
+	if frog then
+		piece("Gura", Vector3.new(0.95, 0.14, 0.1), 0, headY - 0.3, -1.08, Color3.fromRGB(200, 70, 100))
+	else
+		shiny("Nas", Vector3.new(0.26, 0.18, 0.14), 0, headY - 0.28, -1.2, t.nose or EYE)
+		piece("Gura", Vector3.new(0.16, 0.06, 0.06), -0.08, headY - 0.5, -1.18, EYE, 25)
+		piece("Gura", Vector3.new(0.16, 0.06, 0.06), 0.08, headY - 0.5, -1.18, EYE, -25)
 	end
-	if t.nose then
-		piece("Nas", Vector3.new(0.25, 0.18, 0.12), 0, 2.6, -1.02, t.nose)
+
+	-- dungi de pisică pe frunte
+	if t.stripes then
+		for k = -1, 1 do
+			piece("Dunga", Vector3.new(0.16, 0.42, 0.1), k * 0.3, headY + 0.72, -0.92, t.stripes, k * 12)
+		end
+	end
+	-- codițe
+	if t.tail == "cat" then
+		piece("Coada", Vector3.new(0.4, 0.4, 0.8), 0.25, 0.45, 1.0, t.body)
+		piece("Coada", Vector3.new(0.38, 0.8, 0.38), 0.45, 1.0, 1.3, t.body, -15)
+		piece("VarfCoada", Vector3.new(0.4, 0.45, 0.4), 0.55, 1.45, 1.32, t.stripes or t.body)
+	elseif t.tail == "puff" then
+		piece("Codita", Vector3.new(0.7, 0.7, 0.7), 0, 0.55, 0.85, WHITE)
+	elseif t.tail == "bear" then
+		piece("Codita", Vector3.new(0.45, 0.45, 0.45), 0, 0.5, 0.85, t.body)
+	end
+	-- accesorii
+	if t.collar then
+		piece("Zgarda", Vector3.new(1.7, 0.22, 1.55), 0, 1.86, -0.02, t.collar)
+		shiny("Clopotel", Vector3.new(0.3, 0.3, 0.3), 0, 1.72, -0.82, GOLD)
 	end
 	if t.bow then
-		if t.ears == "cat" then
-			bow(0.95, 3.6, -0.3, t.bow)
-		elseif t.ears == "bunny" then
-			bow(0, 3.75, -0.5, t.bow)
+		bow(0.55, headY + 0.95, -0.3, t.bow, 0)
+	end
+	if t.flower then
+		if frog then
+			flower(-0.95, headY + 0.55, -0.75, t.flower)
 		else
-			bow(0, 2.05, -0.75, t.bow) -- papion
+			flower(0.85, headY + 0.85, -0.55, t.flower)
 		end
 	end
+	if t.bowtie then
+		bow(0, 1.95, -0.82, t.bowtie)
+	end
+
+	-- corp solid invizibil, ca să nu treci prin pluș
+	local cf, size = model:GetBoundingBox()
+	new("Part", {
+		Name = "Coliziune",
+		Size = Vector3.new(size.X * 0.8, size.Y * 0.95, size.Z * 0.8),
+		CFrame = cf,
+		Anchored = true,
+		CanCollide = true,
+		CanQuery = false,
+		CanTouch = false,
+		Transparency = 1,
+	}, model)
 	return model
 end
 
@@ -1593,6 +1693,21 @@ end
 ---------------------------------------------------------------------------
 local function leopardRug(parent, x0, y, z0, sizeX, sizeZ)
 	local rug = new("Model", { Name = "CovorLeopard" }, parent)
+	-- modelul 3D cu blană de leopard, dacă e importat în ServerStorage.DivaSnacks
+	local source = SNACK_MESHES and SNACK_MESHES:FindFirstChild("CovorLeopard", true)
+	if source and source:IsA("MeshPart") then
+		local m = source:Clone()
+		m.Name = "Covor"
+		m.Size = Vector3.new(sizeX, source.Size.Y, sizeZ)
+		m.CFrame = CFrame.new(x0, y + source.Size.Y / 2 + 0.02, z0)
+		m.Anchored = true
+		m.CanCollide = false
+		m.CanQuery = false
+		m.CanTouch = false
+		m.Parent = rug
+		meshesUsed += 1
+		return rug
+	end
 	local top = y + 0.15
 	local flat = { Material = CARPET, CanCollide = false, CanQuery = false, CanTouch = false }
 	block(rug, "Covor", Vector3.new(sizeX, 0.15, sizeZ), x0, top, z0, Color3.fromRGB(222, 168, 92), flat)

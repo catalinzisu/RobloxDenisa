@@ -699,6 +699,193 @@ class Donut(Snack):
         return base * (0.94 + 1.2 * np.clip(h, -0.03, 0.04))[..., None]
 
 
+# ---------------------------------------------------------------------------
+# 🐆 Covor cu blană de leopard (dreptunghi plat cu tiv de piele întoarsă)
+# Nu e o suprafață închisă ca snack-urile: e o grilă plată, cu textura întinsă
+# drept pe deasupra, și o bordură care coboară până la podea.
+# ---------------------------------------------------------------------------
+class LeopardRug(Snack):
+    name = "CovorLeopard"
+    roughness = 0.9
+    tex = (2048, 1024)
+    nrm_tex = (1024, 512)
+    SX, SZ, T = 22.0, 12.0, 0.2
+    BORDER = 0.5
+    nx, nz = 120, 66
+
+    def edge(self, x, z):
+        return np.minimum(self.SX / 2 - np.abs(x), self.SZ / 2 - np.abs(z))
+
+    def height(self, x, z):
+        e = np.clip(self.edge(x, z), 0, None)
+        roll = np.sqrt(smoothstep(0.0, 0.3, e))  # marginea rotunjită
+        rim = 0.035 * smoothstep(0.05, 0.15, e) * smoothstep(self.BORDER + 0.04, self.BORDER - 0.04, e)
+        return 0.05 + (self.T - 0.05) * roll + rim
+
+    @staticmethod
+    def _grid(n, size):
+        t = np.linspace(-1, 1, n + 1)
+        return size / 2 * np.sin(np.pi / 2 * t)  # mai des la margini
+
+    def mesh(self):
+        xs, zs = self._grid(self.nx, self.SX), self._grid(self.nz, self.SZ)
+        X, Z = np.meshgrid(xs, zs)  # rânduri = z
+        top = np.stack([X, self.height(X, Z), Z], -1).reshape(-1, 3)
+        uv_top = np.stack([X / self.SX + 0.5, Z / self.SZ + 0.5], -1).reshape(-1, 2)
+        cols = self.nx + 1
+        tris = []
+        for j in range(self.nz):
+            for i in range(self.nx):
+                a = j * cols + i
+                tris.append((a, a + cols, a + 1))
+                tris.append((a + 1, a + cols, a + cols + 1))
+        # bordura: inelul de margine, de sus până la podea
+        ring = (
+            [(0, i) for i in range(self.nx)]
+            + [(j, self.nx) for j in range(self.nz)]
+            + [(self.nz, i) for i in range(self.nx, 0, -1)]
+            + [(j, 0) for j in range(self.nz, 0, -1)]
+        )
+        ring_idx = [j * cols + i for j, i in ring]
+        n0 = len(top)
+        rtop = top[ring_idx]
+        rbot = rtop.copy()
+        rbot[:, 1] = 0
+        P = np.concatenate([top, rtop, rbot])
+        uv = np.concatenate([uv_top, uv_top[ring_idx], uv_top[ring_idx]])
+        m = len(ring_idx)
+        for k in range(m):
+            a, b = n0 + k, n0 + (k + 1) % m
+            c, d = a + m, b + m
+            for t in ((a, c, b), (b, c, d)):
+                n = np.cross(P[t[1]] - P[t[0]], P[t[2]] - P[t[0]])
+                mid = P[list(t)].mean(0)
+                out = np.array([mid[0], 0, mid[2]])
+                tris.append(t if n @ out > 0 else (t[0], t[2], t[1]))
+        tri = np.array(tris, dtype=np.int64)
+        fn = np.cross(P[tri[:, 1]] - P[tri[:, 0]], P[tri[:, 2]] - P[tri[:, 0]])
+        vn = np.zeros_like(P)
+        for k in range(3):
+            np.add.at(vn, tri[:, k], fn)
+        vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12)
+        return P, vn, uv, tri
+
+    def pixels(self, w, h):
+        x = ((np.arange(w) + 0.5) / w - 0.5) * self.SX
+        z = ((np.arange(h) + 0.5) / h - 0.5) * self.SZ
+        X, Z = np.meshgrid(x, z)
+        return X, Z
+
+    def fur(self, X, Z):
+        """relieful blănii: fire scurte culcate pe lungime, plus tighelul tivului"""
+        P = np.stack([X * 0.25, np.zeros_like(X), Z * 1.0], -1)
+        strands = 0.012 * fbm(P, 14, 3, seed=91) + 0.006 * fbm(np.stack([X, X * 0, Z], -1), 30, 2, seed=92)
+        e = self.edge(X, Z)
+        band = smoothstep(self.BORDER + 0.03, self.BORDER - 0.03, e)
+        stitch_line = 1 - smoothstep(0.02, 0.05, np.abs(e - (self.BORDER - 0.13)))
+        along = np.where(np.abs(np.abs(X) - self.SX / 2) < np.abs(np.abs(Z) - self.SZ / 2), Z, X)
+        dashes = smoothstep(0.1, 0.3, np.sin(along * 2 * np.pi / 0.32))
+        return strands * (1 - band) + band * (0.004 * fbm(np.stack([X, X * 0, Z], -1), 8, 2, seed=93) - 0.012 * stitch_line * dashes)
+
+    @staticmethod
+    def cells(X, Z, freq, seed):
+        """Worley 2D: distanța și direcția spre cel mai apropiat centru, plus F2 și un id"""
+        qx, qz = X * freq, Z * freq
+        ix, iz = np.floor(qx).astype(np.int64), np.floor(qz).astype(np.int64)
+        f1 = np.full(X.shape, 9.0)
+        f2 = np.full(X.shape, 9.0)
+        vx, vz, ident = np.zeros(X.shape), np.zeros(X.shape), np.zeros(X.shape)
+        zero = np.zeros_like(ix)
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                cx, cz = ix + dx, iz + dz
+                ox = cx + 0.15 + 0.7 * _hash(cx, zero, cz, seed)
+                oz = cz + 0.15 + 0.7 * _hash(cx, zero, cz, seed + 1)
+                ddx, ddz = qx - ox, qz - oz
+                d = np.sqrt(ddx**2 + ddz**2)
+                closer = d < f1
+                f2 = np.where(closer, f1, np.minimum(f2, d))
+                f1 = np.where(closer, d, f1)
+                vx, vz = np.where(closer, ddx, vx), np.where(closer, ddz, vz)
+                ident = np.where(closer, _hash(cx, zero, cz, seed + 2), ident)
+        return f1, f2, np.arctan2(vz, vx), ident
+
+    def leopard(self, X, Z):
+        """1 = pată neagră; și cât de închis e centrul rozetei"""
+        Y0 = np.zeros_like(X)
+        P = np.stack([X, Y0, Z], -1)
+        wx = X + 0.5 * (fbm(P, 0.5, 3, seed=81) - 0.5)
+        wz = Z + 0.5 * (fbm(P, 0.5, 3, seed=82) - 0.5)
+        f1, f2, ang, ident = self.cells(wx * 0.85, wz, 0.82, seed=83)
+        Q = np.stack([wx, Y0, wz], -1)
+        edge_n = 0.12 * (fbm(Q, 3.2, 3, seed=84) - 0.5)
+        size = 0.85 + 0.3 * ident  # rozete mai mari și mai mici
+        # cât loc e până la vecin: rozetele umplu celula, cu o dungă de fond între ele
+        room = np.clip(0.5 * (f1 + f2) * 0.9, 0.25, 0.6)
+        r_in = (0.17 + 0.05 * ident) * size
+        r_out = np.minimum(r_in + 0.2 * size, room)
+        wob = 0.05 * (fbm(np.stack([np.cos(ang) + ident * 5, ident, np.sin(ang)], -1), 1.6, 2, seed=90) - 0.5)
+        d = f1 + edge_n + wob
+        ring = smoothstep(r_in - 0.02, r_in + 0.03, d) * smoothstep(r_out + 0.02, r_out - 0.03, d)
+        # inelul rupt în câteva pete neregulate: zgomot pe cercul din jurul centrului
+        circ = np.stack([np.cos(ang) * 1.1 + ident * 37.0, ident * 11.0, np.sin(ang) * 1.1], -1)
+        gap = fbm(circ, 1.0, 3, seed=85) + 0.08 * (fbm(Q, 1.5, 2, seed=89) - 0.5)
+        ring *= smoothstep(0.34, 0.46, gap)
+        center = smoothstep(r_in + 0.01, r_in - 0.06, d)
+        solid = ident < 0.12  # unele sunt doar pete pline
+        spot = smoothstep(0.2, 0.14, d)
+        dark = np.where(solid, spot, ring)
+        warm = np.where(solid, 0.0, center)
+        # pistrui mici în dungile de fond
+        d2, _, _, id2 = self.cells(wx, wz, 3.1, seed=87)
+        free = smoothstep(r_out + 0.03, r_out + 0.1, d)
+        speck = smoothstep(0.16, 0.1, d2 + 0.06 * (fbm(Q, 7, 2, seed=88) - 0.5)) * (id2 < 0.22) * free
+        return np.clip(np.maximum(dark, speck), 0, 1), warm
+
+    def paint(self, X, Z, hgt):
+        Y0 = np.zeros_like(X)
+        P = np.stack([X, Y0, Z], -1)
+        big = fbm(P, 0.18, 3, seed=94)
+        base = mix(col(214, 150, 70), col(236, 190, 116), smoothstep(0.25, 0.75, big))
+        dark, warm = self.leopard(X, Z)
+        base = mix(base, col(186, 114, 46), 0.7 * warm)
+        ink = mix(col(36, 24, 16), col(58, 38, 24), fbm(P, 4, 2, seed=95))
+        c = mix(base, ink, dark)
+        # fire de blană: dungi fine pe lungime
+        streak = fbm(np.stack([X * 0.2, Y0, Z * 1.2], -1), 18, 3, seed=96)
+        c = c * (0.88 + 0.2 * streak)[..., None] * (0.96 + 2.0 * np.clip(hgt, -0.02, 0.02))[..., None]
+        # tivul de piele întoarsă, cu tighel deschis la culoare
+        e = self.edge(X, Z)
+        band = smoothstep(self.BORDER + 0.03, self.BORDER - 0.03, e)
+        suede = mix(col(70, 44, 30), col(92, 60, 40), fbm(P, 5, 3, seed=97))
+        stitch_line = 1 - smoothstep(0.02, 0.05, np.abs(e - (self.BORDER - 0.13)))
+        along = np.where(np.abs(np.abs(X) - self.SX / 2) < np.abs(np.abs(Z) - self.SZ / 2), Z, X)
+        dashes = smoothstep(0.1, 0.3, np.sin(along * 2 * np.pi / 0.32))
+        suede = mix(suede, col(196, 160, 112), stitch_line * dashes)
+        return mix(c, suede, band)
+
+    def bake(self):
+        W, H = self.tex
+        X, Z = self.pixels(W, H)
+        C = np.clip(self.paint(X, Z, self.fur(X, Z)), 0, 1)
+        color_img = Image.fromarray((C * 255 + 0.5).astype(np.uint8), "RGB")
+
+        W2, H2 = self.nrm_tex
+        X2, Z2 = self.pixels(W2, H2)
+        eps = 0.01
+        dhdx = (self.fur(X2 + eps, Z2) - self.fur(X2 - eps, Z2)) / (2 * eps)
+        dhdz = (self.fur(X2, Z2 + eps) - self.fur(X2, Z2 - eps)) / (2 * eps)
+        n = np.stack([-dhdx, np.ones_like(dhdx), -dhdz], -1)
+        n /= np.linalg.norm(n, axis=-1, keepdims=True)
+        # spațiul tangent: roșu = +x (u), verde = spre v mai mic = -z, albastru = sus
+        ts = np.stack([n[..., 0], -n[..., 2], n[..., 1]], -1)
+        nrm_img = Image.fromarray(((ts * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8), "RGB")
+
+        P2 = np.stack([X2, self.height(X2, Z2), Z2], -1)
+        C2 = np.clip(self.paint(X2, Z2, self.fur(X2, Z2)), 0, 1)
+        return color_img, nrm_img, (P2, n, C2)
+
+
 SNACKS = [
     Bueno(),
     Pillow("PernitaCocos", col(156, 96, 54), col(112, 64, 34), flakes=True),
@@ -714,6 +901,7 @@ SNACKS = [
     Donut("GogoasaRoz", col(220, 116, 138), col(196, 88, 112), col(238, 176, 186), col(252, 232, 238), False),
     Donut("GogoasaPortocalie", col(206, 120, 52), col(170, 86, 32), col(232, 178, 112), col(244, 206, 158), False),
     Donut("GogoasaCrem", col(236, 212, 178), col(214, 176, 130), col(246, 230, 206), col(255, 252, 248), True),
+    LeopardRug(),
 ]
 
 
