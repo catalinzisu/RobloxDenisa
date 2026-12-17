@@ -52,6 +52,10 @@ local CREAM = Color3.fromRGB(255, 245, 250)
 local GOLD = Color3.fromRGB(255, 215, 120)
 local BLACK = Color3.fromRGB(30, 30, 35)
 local WHITE = Color3.fromRGB(255, 255, 255)
+local BABY_BLUE = Color3.fromRGB(150, 200, 255)
+local FROG = Color3.fromRGB(140, 215, 125)
+local BEAR = Color3.fromRGB(225, 185, 150)
+local PLUM = Color3.fromRGB(70, 50, 90)
 
 local SNACKS = {
 	{ text = "VIVA COCOS 🥥", image = "VivaCocos" },
@@ -447,6 +451,97 @@ local function decal(part, face, id)
 	return new("Decal", { Name = "Poza", Face = face, Texture = asset(id) }, part)
 end
 
+-- elipsoid moale (Part + SpecialMesh Sphere), pentru plușuri și perne
+local function blob(parent, name, size, cf, color)
+	local part = new("Part", {
+		Name = name,
+		Size = size,
+		CFrame = cf,
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		Color = color,
+		Material = Enum.Material.Fabric,
+	}, parent)
+	new("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, part)
+	return part
+end
+
+---------------------------------------------------------------------------
+-- 🧸 Plușuri (personaje originale, stil kawaii)
+---------------------------------------------------------------------------
+local PLUSHES = {
+	Pisicuta = { body = BABY_BLUE, head = WHITE, ears = "cat", bow = PINK, nose = GOLD },
+	Iepuras = { body = PINK, head = WHITE, ears = "bunny", earColor = WHITE, bow = LILAC },
+	IepurasLila = { body = LILAC, head = WHITE, ears = "bunny", earColor = PLUM, bow = PINK },
+	Broscuta = { body = FROG, head = FROG, ears = "frog" },
+	Ursulet = { body = BEAR, head = BEAR, ears = "bear", bow = PINK, nose = Color3.fromRGB(110, 75, 60) },
+}
+
+-- `position` = unde stă (jos, la mijloc), `lookAt` = spre ce privește
+local function plush(parent, kind, position, lookAt, scale)
+	local t = PLUSHES[kind]
+	local model = new("Model", { Name = "Plus_" .. kind }, parent)
+	local base = CFrame.lookAt(position, Vector3.new(lookAt.X, position.Y, lookAt.Z))
+	local EYE = Color3.fromRGB(40, 30, 40)
+
+	-- coordonate locale: y în sus, -z = fața plușului
+	local function piece(name, size, x, y, z, color, tilt)
+		local cf = base * CFrame.new(x * scale, y * scale, z * scale)
+		if tilt then
+			cf *= CFrame.Angles(0, 0, math.rad(tilt))
+		end
+		return blob(model, name, size * scale, cf, color)
+	end
+
+	local function bow(x, y, z, color)
+		piece("FundaMijloc", Vector3.new(0.35, 0.35, 0.3), x, y, z, color)
+		piece("Funda", Vector3.new(0.65, 0.55, 0.3), x - 0.4, y, z, color, 15)
+		piece("Funda", Vector3.new(0.65, 0.55, 0.3), x + 0.4, y, z, color, -15)
+	end
+
+	model.PrimaryPart = piece("Corp", Vector3.new(1.8, 1.8, 1.6), 0, 0.9, 0, t.body)
+	piece("Cap", Vector3.new(2.6, 2.1, 2.1), 0, 2.75, 0, t.head)
+	for _, sx in { -1, 1 } do
+		piece("Picior", Vector3.new(0.6, 0.4, 0.7), 0.45 * sx, 0.2, -0.55, t.head)
+		piece("Labuta", Vector3.new(0.5, 0.9, 0.5), 0.95 * sx, 1.1, -0.2, t.head)
+		piece("Obraz", Vector3.new(0.38, 0.22, 0.1), 0.85 * sx, 2.5, -0.75, PASTEL)
+
+		if t.ears == "frog" then
+			piece("OchiAlb", Vector3.new(0.8, 0.8, 0.8), 0.6 * sx, 3.75, -0.2, WHITE)
+			piece("Pupila", Vector3.new(0.3, 0.35, 0.15), 0.6 * sx, 3.75, -0.58, EYE)
+		else
+			piece("Ochi", Vector3.new(0.22, 0.32, 0.15), 0.55 * sx, 2.8, -0.93, EYE)
+		end
+
+		if t.ears == "cat" then
+			piece("Ureche", Vector3.new(0.7, 0.8, 0.45), 0.85 * sx, 3.7, 0, t.head, -20 * sx)
+		elseif t.ears == "bunny" then
+			piece("Ureche", Vector3.new(0.6, 1.9, 0.4), 0.5 * sx, 4.5, 0.1, t.earColor, -10 * sx)
+		elseif t.ears == "bear" then
+			piece("Ureche", Vector3.new(0.7, 0.7, 0.35), 1.0 * sx, 3.6, 0, t.head)
+		end
+	end
+
+	if t.ears == "frog" then
+		piece("Gura", Vector3.new(0.8, 0.12, 0.1), 0, 2.45, -1.0, Color3.fromRGB(200, 70, 100))
+	end
+	if t.nose then
+		piece("Nas", Vector3.new(0.25, 0.18, 0.12), 0, 2.6, -1.02, t.nose)
+	end
+	if t.bow then
+		if t.ears == "cat" then
+			bow(0.95, 3.6, -0.3, t.bow)
+		elseif t.ears == "bunny" then
+			bow(0, 3.75, -0.5, t.bow)
+		else
+			bow(0, 2.05, -0.75, t.bow) -- papion
+		end
+	end
+	return model
+end
+
 local function addScript(className, name, source, parent)
 	return new(className, { Name = name, Source = source }, parent)
 end
@@ -479,6 +574,7 @@ local function cleanup()
 			child:IsA("Atmosphere")
 			or child:IsA("ColorCorrectionEffect")
 			or child:IsA("BloomEffect")
+			or child:IsA("SunRaysEffect")
 		then
 			child:Destroy()
 		end
@@ -491,19 +587,46 @@ end
 local function buildLighting()
 	Lighting.Ambient = Color3.fromRGB(255, 200, 225)
 	Lighting.OutdoorAmbient = Color3.fromRGB(255, 190, 220)
-	Lighting.ClockTime = 14
+	Lighting.Brightness = 3
+	Lighting.ColorShift_Top = Color3.fromRGB(255, 205, 160) -- lumină caldă de vară
 	new("Atmosphere", {
 		Name = "DivaAtmosphere",
 		Color = Color3.fromRGB(255, 182, 213),
 		Decay = Color3.fromRGB(255, 140, 190),
 		Density = 0.3,
+		Glare = 0.5, -- strălucire mare în jurul soarelui
+		Haze = 1.2,
 	}, Lighting)
 	new("ColorCorrectionEffect", {
 		Name = "DivaColor",
-		TintColor = Color3.fromRGB(255, 235, 245),
+		TintColor = Color3.fromRGB(255, 236, 232),
 		Saturation = 0.15,
+		Brightness = 0.03,
 	}, Lighting)
 	new("BloomEffect", { Name = "DivaBloom", Intensity = 0.6, Size = 30 }, Lighting)
+
+	-- ☀️ soare MARE, cald, chiar în fața traseului
+	local sky = Lighting:FindFirstChildOfClass("Sky") or new("Sky", { Name = "Sky" }, Lighting)
+	sky.CelestialBodiesShown = true
+	sky.SunAngularSize = 40
+	new("SunRaysEffect", { Name = "DivaSunRays", Intensity = 0.12, Spread = 0.8 }, Lighting)
+
+	-- alege ora la care soarele e jos-mediu pe cer și în direcția traseului (+X)
+	local bestTime, bestScore = 15, -math.huge
+	for step = 0, 120 do
+		local t = 6 + step * 0.1
+		Lighting.ClockTime = t
+		local dir = Lighting:GetSunDirection()
+		local elevation = math.deg(math.asin(dir.Y))
+		local flat = Vector3.new(dir.X, 0, dir.Z)
+		if flat.Magnitude > 0.01 and elevation >= 15 and elevation <= 35 then
+			local score = flat.Unit:Dot(FORWARD) - math.abs(elevation - 25) / 100
+			if score > bestScore then
+				bestTime, bestScore = t, score
+			end
+		end
+	end
+	Lighting.ClockTime = bestTime
 
 	sound(SoundService, "Muzica", SOUNDS.Music, 0.3, { Looped = true, Playing = SOUNDS.Music ~= "" })
 	Players.RespawnTime = 2
@@ -558,6 +681,8 @@ local function buildCourse()
 		Color = PASTEL,
 		Material = Enum.Material.SmoothPlastic,
 	}, map)
+	plush(map, "Pisicuta", Vector3.new(5, BASE, -5.5), Vector3.new(0, BASE, 0), 0.9)
+	plush(map, "Iepuras", Vector3.new(5, BASE, 5.5), Vector3.new(0, BASE, 0), 0.9)
 
 	-- ZONA 1: tastatura de snacks
 	local zone1 = new("Folder", { Name = "Zona1_Snacks" }, map)
@@ -709,9 +834,7 @@ local function buildRoom(startX, floorTop)
 	local balloonColors = { PINK, LILAC, CREAM, PASTEL }
 	local spots = {
 		{ -24, -24 },
-		{ -24, 24 },
 		{ 24, -24 },
-		{ 0, -26 },
 		{ -10, 26 },
 		{ 26, 0 },
 		{ 12, -26 },
@@ -734,6 +857,41 @@ local function buildRoom(startX, floorTop)
 		}, room)
 		block(room, "Sfoara", Vector3.new(0.1, h - 1.75, 0.1), bx, y + h - 1.75, bz, WHITE, { CanCollide = false })
 	end
+
+	------------------------------------------------------------------
+	-- 🛋️ Colțul cu canapea și plușuri (peretele din stânga)
+	------------------------------------------------------------------
+	local cozy = new("Folder", { Name = "ColtCanapea" }, room)
+	local fabric = { Material = Enum.Material.Fabric }
+	local sofaX, sofaZ = cx - 10, -half + 4
+	local facing = Vector3.new(0, 0, 1) -- canapeaua privește spre mijlocul camerei
+
+	cylinder(cozy, "Covor", 0.1, 12, sofaX, y, sofaZ + 7, LILAC, { Material = Enum.Material.Fabric, CanCollide = false })
+	block(cozy, "BazaCanapea", Vector3.new(16, 2, 5), sofaX, y + 2, sofaZ, PINK, fabric)
+	block(cozy, "Spatar", Vector3.new(16, 4.5, 1.2), sofaX, y + 6.5, sofaZ - 1.9, PINK, fabric)
+	for _, sx in { -1, 1 } do
+		block(cozy, "Brat", Vector3.new(1.2, 4.4, 5), sofaX + 7.6 * sx, y + 4.4, sofaZ, PINK, fabric)
+		blob(cozy, "Perna", Vector3.new(2.2, 2.2, 0.8), CFrame.new(sofaX + 5.2 * sx, y + 4, sofaZ - 0.9) * CFrame.Angles(0, 0, math.rad(12 * sx)), LILAC)
+	end
+	for i = -1, 1 do
+		local pos = Vector3.new(sofaX + i * 4.6, y + 2.4, sofaZ + 0.6)
+		new("Seat", {
+			Name = "PernaSezut",
+			Size = Vector3.new(4.4, 0.8, 3.8),
+			CFrame = CFrame.lookAt(pos, pos + facing),
+			Anchored = true,
+			Color = PASTEL,
+			Material = Enum.Material.Fabric,
+		}, cozy)
+	end
+
+	local center = Vector3.new(cx, y, 0)
+	plush(cozy, "Pisicuta", Vector3.new(sofaX - 7.6, y + 4.4, sofaZ), Vector3.new(sofaX - 7.6, y, sofaZ + 10), 0.5)
+	plush(cozy, "Iepuras", Vector3.new(sofaX + 7.6, y + 4.4, sofaZ), Vector3.new(sofaX + 7.6, y, sofaZ + 10), 0.5)
+	plush(cozy, "Broscuta", Vector3.new(cx - 21, y, -24), center, 1.1)
+	plush(cozy, "IepurasLila", Vector3.new(cx + 1, y, -24), center, 1.1)
+	-- ursulețul mare te întâmpină la intrare
+	plush(cozy, "Ursulet", Vector3.new(cx - 23, y, 21), Vector3.new(cx - 32, y, 0), 2.4)
 
 	-- confetti
 	for i = -1, 1 do

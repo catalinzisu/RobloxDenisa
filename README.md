@@ -14,7 +14,7 @@ Un obby scurt, **roz peste tot**, inspirat de *Keyboard Escape*: alergi pe o tas
 3. Deschide [`build/Builder.lua`](build/Builder.lua), copiază tot, lipește în Command Bar, Enter
 4. Apasă **F5** ca să testezi
 
-Constructorul face tot traseul, camera surpriză, colțul 5 to go, tool-ul Latte și pune scripturile la locul lor. Șterge `Baseplate`-ul gri. ID-urile de poze și sunete se pun în secțiunea `CONFIG` de sus; apoi îl rulezi din nou (reface totul, Ctrl+Z anulează).
+Constructorul face tot traseul, camera surpriză (cu canapea și plușuri), colțul 5 to go, tool-ul Latte, un soare mare și cald în fața traseului, și pune scripturile la locul lor. Șterge `Baseplate`-ul gri. ID-urile de poze și sunete se pun în secțiunea `CONFIG` de sus; apoi îl rulezi din nou (reface totul, Ctrl+Z anulează).
 
 **Pentru cine modifică codul:** scripturile de joc sunt în `src/`, constructorul în `tools/Builder.template.lua`. După orice schimbare: `python tools/make_builder.py` (regenerează `build/Builder.lua`) și `selene src build`.
 
