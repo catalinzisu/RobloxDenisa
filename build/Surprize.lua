@@ -9,13 +9,14 @@
 -- id = cifrele din linkul pozei (Creator Hub > Decals). Maxim 8 poze.
 -- inalta = true pentru poze pe înalt, false pentru poze pe lat.
 -- text = apare în ramă dacă poza lipsește sau nu e aprobată încă.
+-- (ordinea e cea din folderul "de urcat": poza1.png, poza2.png, ...)
 local POZE = {
-	{ id = "", inalta = true, text = "Cea mai frumoasă 💖" },
-	{ id = "", inalta = true, text = "DIVA 👑" },
-	{ id = "", inalta = true, text = "Te iubim! 🎀" },
-	{ id = "", inalta = true, text = "Best friend ever 💕" },
-	{ id = "", inalta = true, text = "Sărbătorita 🎂" },
-	{ id = "", inalta = true, text = "Pupici 💋" },
+	{ id = "", inalta = true, text = "Diva și pisica 🐱" }, -- poza1
+	{ id = "", inalta = true, text = "Diva călare 🐴" }, -- poza2
+	{ id = "", inalta = true, text = "DIVA 👑" }, -- poza3
+	{ id = "", inalta = true, text = "Pupici 💋" }, -- poza4
+	{ id = "", inalta = true, text = "Cea mai frumoasă 💖" }, -- poza5
+	{ id = "", inalta = false, text = "Absolventele 🎓" }, -- poza6
 }
 
 -- Maxim 5 mesaje.
@@ -150,9 +151,9 @@ local LOCURI = {
 
 -- o poză înrămată; scale = 1 în cameră, mai mare pe traseu
 local function framedPhoto(name, cf, poza, url, scale)
-	local w, h = 7.2 * scale, 5.4 * scale
+	local w, h = 7.8 * scale, 5.2 * scale -- 3:2
 	if poza.inalta then
-		w, h = 5.8 * scale, 7.6 * scale
+		w, h = 5.7 * scale, 7.6 * scale -- 3:4
 	end
 	local model = Instance.new("Model")
 	model.Name = name
