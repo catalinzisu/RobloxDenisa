@@ -6,16 +6,15 @@
 ---------------------------------------------------------------------------
 -- ⚙️ DE COMPLETAT
 ---------------------------------------------------------------------------
--- id = cifrele din linkul pozei (Creator Hub > Decals). Maxim 8 poze.
--- inalta = true pentru poze pe înalt, false pentru poze pe lat.
--- text = apare în ramă dacă poza lipsește sau nu e aprobată încă.
--- (ordinea e cea din folderul "de urcat": poza1.png, poza2.png, ...)
+-- Ramele cu amintiri (maxim 8). desen = emoji mare, text = ce scrie sub el.
+-- inalta = true pentru ramă pe înalt, false pentru ramă pe lat.
+-- id rămâne gol: Roblox nu acceptă poze cu persoane reale.
 local POZE = {
-	{ id = "99042688915788", inalta = true, text = "Diva și pisica 🐱" }, -- poza1
-	{ id = "134124408779463", inalta = true, text = "Diva călare 🐴" }, -- poza2
-	{ id = "104847481192557", inalta = true, text = "DIVA 👑" }, -- poza3
-	{ id = "103349889353411", inalta = true, text = "Pupici 💋" }, -- poza4
-	{ id = "124635306110479", inalta = false, text = "Absolventele 🎓" }, -- poza6
+	{ id = "", inalta = true, desen = "🐱", text = "Diva și pisica", fundal = Color3.fromRGB(255, 190, 130) },
+	{ id = "", inalta = true, desen = "🐴", text = "Diva călare", fundal = Color3.fromRGB(150, 200, 255) },
+	{ id = "", inalta = true, desen = "👑", text = "DIVA", fundal = Color3.fromRGB(200, 150, 255) },
+	{ id = "", inalta = true, desen = "💋", text = "Pupici", fundal = Color3.fromRGB(255, 120, 170) },
+	{ id = "", inalta = false, desen = "🎓", text = "Absolventele", fundal = Color3.fromRGB(80, 195, 215) },
 }
 
 -- Maxim 5 mesaje.
@@ -177,7 +176,30 @@ local function framedPhoto(name, cf, poza, url, scale)
 	model.Parent = root
 	box(model, "Rama", Vector3.new(w + 0.8 * scale, h + 0.8 * scale, 0.4), cf * CFrame.new(0, 0, -0.2), GOLD)
 	local panel = box(model, "Panou", Vector3.new(w, h, 0.1), cf * CFrame.new(0, 0, -0.45), CREAM)
-	local g = gui(panel, poza.text, PINK)
+	local g = gui(panel, poza.text, WHITE)
+	if poza.fundal then
+		panel.Color = poza.fundal
+	end
+	if poza.desen then
+		local text = g:FindFirstChildOfClass("TextLabel")
+		text.Position = UDim2.fromScale(0.5, 0.79)
+		text.Size = UDim2.fromScale(0.9, 0.32)
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(150, 40, 100)
+		stroke.Thickness = 6
+		stroke.Parent = text
+		local art = Instance.new("TextLabel")
+		art.Name = "Desen"
+		art.AnchorPoint = Vector2.new(0.5, 0.5)
+		art.Position = UDim2.fromScale(0.5, 0.34)
+		art.Size = UDim2.fromScale(0.9, 0.54)
+		art.BackgroundTransparency = 1
+		art.Text = poza.desen
+		art.TextScaled = true
+		art.TextColor3 = WHITE
+		art.FontFace = Font.fromEnum(Enum.Font.FredokaOne)
+		art.Parent = g
+	end
 	if url then
 		local image = Instance.new("ImageLabel")
 		image.Name = "Imagine"
@@ -196,7 +218,6 @@ end
 local TRASEU_START, TRASEU_FINAL = 45, 540
 local total = math.min(#POZE, #LOCURI)
 
-local photos = 0
 for i, poza in ipairs(POZE) do
 	local loc = LOCURI[i]
 	if not loc then
@@ -206,7 +227,6 @@ for i, poza in ipairs(POZE) do
 	local url = nil
 	if poza.id ~= "" then
 		url = imageUrl(poza.id)
-		photos = photos + 1
 	end
 	framedPhoto("Poza" .. i, onWall(loc[1], loc[2], 12), poza, url, 1)
 
@@ -702,4 +722,4 @@ end
 end
 
 ChangeHistoryService:SetWaypoint("Surprize DIVA")
-print("🎀 Gata! Poze puse: " .. photos .. ". Apasă F5 ca să testezi, apoi Ctrl+S.")
+print("🎀 Gata! Rame puse: " .. total .. ". Apasă F5 ca să testezi, apoi Ctrl+S.")
