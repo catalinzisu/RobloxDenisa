@@ -350,8 +350,10 @@ class Pillow(Snack):
         fl = self.flange(P)
         crimp = 0.045 * (0.5 + 0.5 * np.sin(2 * np.pi * P[..., 2] / 0.42)) * fl
         d, _ = worley(P, 7.0, seed=22)
-        pores = -0.02 * (1 - smoothstep(0.0, 0.35, d))
-        return 0.03 * fbm(P, 8, 4, seed=23) + pores + crimp
+        pores = -0.035 * (1 - smoothstep(0.0, 0.35, d))
+        d2, _ = worley(P, 3.2, seed=26)
+        lumps = 0.035 * (1 - smoothstep(0.1, 0.6, d2))  # bobițe de cereale
+        return 0.045 * fbm(P, 8, 4, seed=23) + pores + lumps + crimp
 
     def color(self, P, N, h):
         puff = smoothstep(0.3, 1.1, np.abs(P[..., 1]))
@@ -371,32 +373,128 @@ class Pillow(Snack):
 
 
 # ---------------------------------------------------------------------------
-# 🍦 crema care iese din perniță
+# 🥥 Jumătăți de perniță: se rup la mijloc când sari pe ele
+# Jumătatea stângă ocupă x în [-4, 0]; la x = 0 e ruptura zimțată, în care se
+# vede aluatul de dinăuntru și crema. Cea dreaptă e oglindirea ei.
 # ---------------------------------------------------------------------------
-class Cream(Snack):
-    name = "Crema"
+def _tri(t):
+    return 4 * np.abs(t - np.floor(t + 0.5)) - 1  # val triunghiular în [-1, 1]
+
+
+class PillowHalf(Pillow):
+    nu, nv = 112, 64
+    cx, ax = -2.0, 2.0
+
+    def __init__(self, name, base, dark, flakes, cream, side):
+        super().__init__(name, base, dark, flakes)
+        self.cream, self.side = cream, side
+        ax, az = self.ax, self.Rz
+        self.outline = arclen_inverse(
+            lambda t: np.stack([ax * sgnpow(np.cos(t), 0.25), az * sgnpow(np.sin(t), 0.25)], 1), 0, 2 * np.pi
+        )
+
+    def jag(self, y, z):
+        """cât intră ruptura spre interior (≤ 0): zimți pe înălțime, valuri pe lățime"""
+        t = y * 2.6 + 0.45 * np.sin(z * 1.9) + 0.3 * np.sin(z * 4.3 + 1.0)
+        return -0.3 * (0.5 + 0.5 * _tri(t))
+
+    def local_shape(self, u, v):
+        th = self.outline(np.mod(u, 1.0))
+        rho = np.sin(np.pi * np.clip(v, 0, 1))
+        x = self.cx + rho * self.ax * sgnpow(np.cos(th), 0.25)
+        z = rho * self.Rz * sgnpow(np.sin(th), 0.25)
+        sx, sz = x / self.Rx, z / self.Rz
+        cut = smoothstep(0.2, 0.6, np.cos(th))  # partea dinspre ruptură
+        tube = np.sqrt(np.clip(1 - sz**2, 0, 1))
+        pinch = smoothstep(1.0, 0.7, np.abs(sx))
+        p = 10 + 24 * cut
+        q = 0.35 - 0.17 * cut
+        edge = np.clip(1 - rho**p, 0, 1) ** q
+        y = np.where(v < 0.5, edge * (0.1 + 1.25 * pinch * tube), -edge * (0.1 + 0.85 * pinch * tube))
+        wall = smoothstep(0.86, 0.97, rho) * cut
+        x = x + wall * self.jag(y, z)
+        z = z * (1 - 0.07 * sx**2)
+        return np.stack([x, y, z], -1)
+
+    def shape(self, u, v):
+        if self.side < 0:
+            return self.local_shape(u, v)
+        P = self.local_shape(1 - np.asarray(u), v)  # oglindă + sens invers = fețe tot în afară
+        P[..., 0] = -P[..., 0]
+        return P
+
+    def to_local(self, P, N):
+        if self.side < 0:
+            return P, N
+        m = np.array([-1.0, 1.0, 1.0])
+        return P * m, N * m
+
+    def face(self, P, N):
+        """1 pe fața ruptă (dinspre mijloc)"""
+        Pl, Nl = self.to_local(P, N)
+        return smoothstep(-0.55, -0.3, Pl[..., 0]) * smoothstep(0.35, 0.7, Nl[..., 0])
+
+    def filling(self, P, N):
+        """1 unde, pe fața ruptă, se vede crema (nu coaja de aluat)"""
+        Pl, _ = self.to_local(P, N)
+        sz = Pl[..., 2] / self.Rz
+        tube = np.sqrt(np.clip(1 - sz**2, 0, 1))
+        top, bot = 0.1 + 1.25 * tube, 0.1 + 0.85 * tube
+        wob = 0.06 * (fbm(Pl, 3, 2, seed=71) - 0.5)
+        shell = 0.3
+        inside = smoothstep(0.0, 0.08, top - shell - Pl[..., 1] + wob) * smoothstep(0.0, 0.08, Pl[..., 1] + bot - shell + wob)
+        return inside * smoothstep(0.0, 0.1, tube - 0.25) * self.face(P, N)
+
+    def detail(self, P, N):
+        Pl, Nl = self.to_local(P, N)
+        outer = super().detail(Pl, Nl)
+        f, fill = self.face(P, N), self.filling(P, N)
+        d, _ = worley(Pl, 9.0, seed=72)
+        porous = -0.05 * (1 - smoothstep(0.0, 0.45, d)) + 0.02 * fbm(Pl, 12, 3, seed=73)
+        creamy = 0.01 * fbm(Pl, 4, 2, seed=74)
+        inner = porous * (1 - fill) + creamy * fill
+        return outer * (1 - f) + inner * f
+
+    def color(self, P, N, h):
+        Pl, Nl = self.to_local(P, N)
+        outer = super().color(Pl, Nl, h)
+        f, fill = self.face(P, N), self.filling(P, N)
+        dough = mix(col(232, 204, 158), col(206, 168, 116), fbm(Pl, 7, 3, seed=75))
+        dough = dough * (0.85 + 3.0 * np.clip(h, -0.05, 0.02))[..., None]
+        cream = self.cream * (0.95 + 0.05 * fbm(Pl, 3, 2, seed=76))[..., None]
+        inner = mix(dough, cream, fill)
+        return mix(outer, inner, f)
+
+
+# ---------------------------------------------------------------------------
+# 🍦 Crema care iese între cele două jumătăți (albă la cocos, gălbuie la vanilie)
+# ---------------------------------------------------------------------------
+class CreamBlob(Snack):
     nu, nv = 96, 56
-    roughness = 0.35
-    R, H = 1.5, 1.9
+    roughness = 0.3
+    a, c, top, bot = 0.8, 2.9, 1.75, 1.0
+
+    def __init__(self, name, color):
+        self.name, self.cream = name, color
 
     def shape(self, u, v):
         th = 2 * np.pi * u
-        v = np.clip(v, 0, 1)
-        side = v < 0.82
-        t = np.clip(v / 0.82, 0, 1)
-        t2 = np.clip((v - 0.82) / 0.18, 0, 1)
-        r = np.where(side, self.R * t**0.75, self.R * (1 - t2))
-        y = np.where(side, self.H * (1 - t), 0.0)
-        swirl = 1 + 0.15 * np.sin(3 * th + 2 * np.pi * 2.2 * y / self.H) * (1 - 0.5 * y / self.H)
-        r = r * swirl
-        return np.stack([r * np.cos(th), y, r * np.sin(th)], -1)
+        ph = np.pi / 2 - np.pi * np.clip(v, 0, 1)
+        c1, s1 = sgnpow(np.cos(ph), 0.75), sgnpow(np.sin(ph), 0.75)
+        c2, s2 = sgnpow(np.cos(th), 0.8), sgnpow(np.sin(th), 0.8)
+        z = self.c * c1 * s2
+        bulge = 1 - 0.35 * (z / self.c) ** 2  # mai umflată la mijloc
+        y = np.where(s1 > 0, self.top * s1 * bulge, self.bot * s1)
+        x = self.a * c1 * c2 * (1 + 0.12 * np.sin(z * 3.3 + y * 1.5))
+        P = np.stack([x, y, z], -1)
+        P += 0.1 * (fbm(P, 0.9, 2, seed=77) - 0.5)[..., None] * np.array([1.0, 0.6, 0.3])
+        return P
 
     def detail(self, P, N):
-        return 0.006 * fbm(P, 5, 3, seed=31)
+        return 0.008 * fbm(P, 4, 3, seed=78)
 
     def color(self, P, N, h):
-        shade = 0.95 + 0.05 * fbm(P, 3, 3, seed=32)
-        return col(250, 248, 240) * shade[..., None]
+        return self.cream * (0.94 + 0.06 * fbm(P, 2.5, 3, seed=79))[..., None]
 
 
 # ---------------------------------------------------------------------------
@@ -605,7 +703,12 @@ SNACKS = [
     Bueno(),
     Pillow("PernitaCocos", col(156, 96, 54), col(112, 64, 34), flakes=True),
     Pillow("PernitaVanilie", col(206, 150, 86), col(168, 110, 56), flakes=False),
-    Cream(),
+    PillowHalf("PernitaCocosStanga", col(156, 96, 54), col(112, 64, 34), True, col(252, 251, 246), -1),
+    PillowHalf("PernitaCocosDreapta", col(156, 96, 54), col(112, 64, 34), True, col(252, 251, 246), 1),
+    PillowHalf("PernitaVanilieStanga", col(206, 150, 86), col(168, 110, 56), False, col(250, 222, 132), -1),
+    PillowHalf("PernitaVanilieDreapta", col(206, 150, 86), col(168, 110, 56), False, col(250, 222, 132), 1),
+    CreamBlob("CremaCocos", col(252, 251, 246)),
+    CreamBlob("CremaVanilie", col(250, 222, 132)),
     Chip(),
     Biscuit(),
     Donut("GogoasaRoz", col(220, 116, 138), col(196, 88, 112), col(238, 176, 186), col(252, 232, 238), False),

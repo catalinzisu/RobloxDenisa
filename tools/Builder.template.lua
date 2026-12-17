@@ -76,6 +76,8 @@ local SNACKS = {
 		name = "VivaCocos",
 		kind = "Pillow",
 		mesh = "PernitaCocos",
+		halves = { "PernitaCocosStanga", "PernitaCocosDreapta" },
+		creamMesh = "CremaCocos",
 		crust = Color3.fromRGB(150, 95, 55),
 		seam = Color3.fromRGB(120, 72, 40),
 		cream = Color3.fromRGB(252, 252, 247),
@@ -86,6 +88,8 @@ local SNACKS = {
 		name = "VivaVanilie",
 		kind = "Pillow",
 		mesh = "PernitaVanilie",
+		halves = { "PernitaVanilieStanga", "PernitaVanilieDreapta" },
+		creamMesh = "CremaVanilie",
 		crust = Color3.fromRGB(200, 145, 85),
 		seam = Color3.fromRGB(170, 115, 60),
 		cream = Color3.fromRGB(255, 236, 170),
@@ -611,6 +615,54 @@ local function meshDeco(key, name, cf, box)
 	return m
 end
 
+-- o copie a unui model din DivaSnacks, ancorată și fără coliziune (o mișcă scriptul)
+local function looseMesh(key, name, newName, cf)
+	local source = SNACK_MESHES and name and SNACK_MESHES:FindFirstChild(name, true)
+	if not (source and source:IsA("MeshPart")) then
+		return nil
+	end
+	local m = source:Clone()
+	m.Name = newName
+	m.Anchored = true
+	m.CanCollide = false
+	m.CanQuery = false
+	m.CanTouch = false
+	m.CFrame = cf(m.Size)
+	m.Parent = key
+	meshesUsed += 1
+	return m
+end
+
+-- 🥥 perniță din două jumătăți care se rup (scriptul TasteSiGogosele le animă)
+local function pillowHalves(key, snack, o)
+	if not snack.halves then
+		return false
+	end
+	local mid = o * CFrame.new(0, -0.2, 0) -- planul din mijlocul perniței
+	local left = looseMesh(key, snack.halves[1], "JumatateStanga", function(s)
+		return mid * CFrame.new(-4 + s.X / 2, -0.95 + s.Y / 2, 0)
+	end)
+	local right = looseMesh(key, snack.halves[2], "JumatateDreapta", function(s)
+		return mid * CFrame.new(4 - s.X / 2, -0.95 + s.Y / 2, 0)
+	end)
+	if not (left and right) then
+		if left then
+			left:Destroy()
+		end
+		if right then
+			right:Destroy()
+		end
+		return false
+	end
+	local cream = looseMesh(key, snack.creamMesh, "CremaRupta", function(s)
+		return mid * CFrame.new(0, -0.9 + s.Y / 2, 0)
+	end)
+	if cream then
+		cream.Transparency = 1
+	end
+	return true
+end
+
 local SNACK_HITBOX = {
 	Pillow = Vector3.new(8, 2.4, 8),
 	Chip = Vector3.new(7.6, 1.3, 5.4),
@@ -643,11 +695,10 @@ local function snackKey(parent, snack, x, top, z)
 	end
 	local o = CFrame.new(k.Position)
 	local box = if snack.kind == "Biscuit" then Vector3.new(size.Y, size.X, size.Z) else size
-	if not meshDeco(k, snack.mesh, o, box) then
+	if pillowHalves(k, snack, o) then
+		k:SetAttribute("Rupe", true)
+	elseif not meshDeco(k, snack.mesh, o, box) then
 		SNACK_BUILDERS[snack.kind](k, o, snack)
-	elseif snack.kind == "Pillow" then
-		-- crema iese din capătul dinspre jucător
-		meshDeco(k, "Crema", o * CFrame.new(-4.05, -0.05, 0) * CFrame.Angles(0, 0, math.rad(90)), Vector3.new(2.6, 0, 2.6))
 	end
 	return k
 end
