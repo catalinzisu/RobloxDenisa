@@ -15,7 +15,6 @@ local POZE = {
 	{ id = "", inalta = true, text = "Diva călare 🐴" }, -- poza2
 	{ id = "", inalta = true, text = "DIVA 👑" }, -- poza3
 	{ id = "", inalta = true, text = "Pupici 💋" }, -- poza4
-	{ id = "", inalta = true, text = "Cea mai frumoasă 💖" }, -- poza5
 	{ id = "", inalta = false, text = "Absolventele 🎓" }, -- poza6
 }
 
